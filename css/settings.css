@@ -12,6 +12,7 @@
 	box-sizing: border-box;
 	width: 100%;
 	max-width: 1130px;
+	background-color: var(--rp-bg);
 	padding: clamp(18px, 3.5vw, 44px);
 	color: var(--rp-text);
 	font-size: var(--default-font-size, 15px);

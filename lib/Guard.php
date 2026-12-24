@@ -52,14 +52,14 @@ final class Guard {
 
 		$context = ['app' => Application::ID, 'kind' => $match['kind'], 'mode' => $policy->mode];
 		if ($policy->mode === 'monitor') {
-			$this->logger->warning('Ransomware protection observed a {kind} match.', $context);
+			$this->logger->warning('Ransomware protection logged a match of type {kind}.', $context);
 			return null;
 		}
 
 		try {
 			$incident = $this->incidents->record($uid, $destination, $now, $policy);
 			if ($incident !== null) {
-				$this->logger->warning('Ransomware protection blocked a {kind} match.', $context);
+				$this->logger->warning('Ransomware protection blocked a match of type {kind}.', $context);
 				$this->alerts->send($uid, $incident, $policy);
 			}
 		} catch (Throwable $error) {

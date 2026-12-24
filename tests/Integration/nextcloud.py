@@ -108,10 +108,13 @@ def test_notifications():
 
 def session(user, page):
     client = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()))
-    base = f"http://127.0.0.1:{PORT}/index.php"
+    origin = f"http://127.0.0.1:{PORT}"
+    client.addheaders = [("Origin", origin), ("Accept", "text/html")]
+    base = origin + "/index.php"
     login = client.open(base + "/login").read().decode()
     form = urlencode({"user": user, "password": PASSWORD, "requesttoken": attr(login, "requesttoken")})
-    client.open(base + "/login", data=form.encode()).close()
+    with client.open(base + "/login", data=form.encode()) as response:
+        assert "/login" not in response.url, "Nextcloud did not accept the test login"
     body = client.open(base + page).read().decode()
     return client, body
 

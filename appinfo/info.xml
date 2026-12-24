@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+	<id>ransomware_protection</id>
+	<name>Ransomware protection</name>
+	<summary>Stop suspicious file uploads and renames before they overwrite your files.</summary>
+	<description><![CDATA[Ransomware protection by Nebulas Software checks file names on authenticated Nextcloud Files WebDAV uploads, copies and moves. It recognizes known ransomware suffixes and ransom note names. All matching runs locally.
+
+* Block matching writes or monitor them in your Nextcloud log.
+* Test a file name, add local rules and exclude false positives.
+* Pause an account's WebDAV writes and deletions after repeated matches. Keep read access available for recovery.
+* Receive Nextcloud notifications without putting file paths in alerts.
+
+Free and open source under AGPL-3.0-or-later. Based on the original work by Joas Schilling and Nextcloud contributors.
+
+File names alone cannot detect all ransomware. This app does not inspect file contents, repair damaged files or protect direct server writes. Keep independent, tested backups.]]></description>
+	<version>2.0.0</version>
+	<licence>agpl</licence>
+	<author homepage="https://nebulas-software.com/">Nebulas Software</author>
+	<namespace>RansomwareProtection</namespace>
+	<types>
+		<dav/>
+	</types>
+	<category>files</category>
+	<category>monitoring</category>
+	<category>security</category>
+	<website>https://nebulas-software.com/</website>
+	<bugs>https://github.com/nebulas-software/nextcloud-ransomware-protection/issues</bugs>
+	<repository type="git">https://github.com/nebulas-software/nextcloud-ransomware-protection.git</repository>
+	<dependencies>
+		<php min-version="8.3"/>
+		<nextcloud min-version="35" max-version="35"/>
+	</dependencies>
+	<background-jobs>
+		<job>OCA\RansomwareProtection\BackgroundJob\ExpireIncidents</job>
+	</background-jobs>
+	<commands>
+		<command>OCA\RansomwareProtection\Command\Block</command>
+	</commands>
+	<sabre>
+		<plugins>
+			<plugin>OCA\RansomwareProtection\DavPlugin</plugin>
+		</plugins>
+	</sabre>
+</info>

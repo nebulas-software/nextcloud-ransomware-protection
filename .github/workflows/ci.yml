@@ -41,3 +41,9 @@ jobs:
         run: |
           git ls-files -z '*.php' | xargs -0 -n1 php -l
           phpunit
+      - name: Validate the App Store metadata
+        run: |
+          curl --fail --silent --show-error --location --retry 3 -o "$RUNNER_TEMP/info.xsd" https://apps.nextcloud.com/schema/apps/info.xsd
+          php -r '$xml = new DOMDocument(); exit($xml->load("appinfo/info.xml") && $xml->schemaValidate($argv[1]) ? 0 : 1);' "$RUNNER_TEMP/info.xsd"
+      - name: Test Nextcloud installation and WebDAV
+        run: python3 tests/Integration/nextcloud.py

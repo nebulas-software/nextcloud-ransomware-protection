@@ -40,7 +40,9 @@ jobs:
       - name: Lint and test
         run: |
           git ls-files -z '*.php' | xargs -0 -n1 php -l
+          node --check js/settings.js
           phpunit
+          python3 tests/package_test.py
       - name: Validate the App Store metadata
         run: |
           curl --fail --silent --show-error --location --retry 3 -o "$RUNNER_TEMP/info.xsd" https://apps.nextcloud.com/schema/apps/info.xsd

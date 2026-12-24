@@ -9,9 +9,9 @@ import os
 from pathlib import Path
 import re
 import secrets
-import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.error import HTTPError
@@ -171,7 +171,7 @@ def test_settings():
 
 def install():
     archive = Path("nextcloud.tar.bz2")
-    subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", str(archive),
+    subprocess.run(["curl", "-fsSL", "--connect-timeout", "20", "--max-time", "300", "--retry", "2", "-o", str(archive),
                     f"https://download.nextcloud.com/server/releases/nextcloud-{VERSION}.tar.bz2"], check=True)
     with archive.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != SHA256:
@@ -183,11 +183,9 @@ def install():
     occ("config:system:set", "trusted_domains", "1", "--value=127.0.0.1")
     subprocess.run(["php", "occ", "user:add", "--password-from-env", "other"], check=True,
                    env={**os.environ, "OC_PASS": PASSWORD})
-    app = Path("apps") / APP
-    app.mkdir()
-    for folder in ("appinfo", "lib", "resources", "img", "css", "js", "templates"):
-        if (SOURCE / folder).exists():
-            shutil.copytree(SOURCE / folder, app / folder)
+    package = subprocess.check_output([sys.executable, SOURCE / "scripts/package.py", "--output", "../dist"],
+                                      text=True).strip()
+    subprocess.run(["tar", "-xf", package, "-C", "apps"], check=True)
 
 
 def run():

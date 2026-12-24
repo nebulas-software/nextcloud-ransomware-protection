@@ -12,11 +12,16 @@ use OCA\RansomwareProtection\Configuration;
 use OCA\RansomwareProtection\Rules;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\IURLGenerator;
+use OCP\L10N\IFactory;
 use OCP\Settings\ISettings;
 use OCP\Util;
 
 final readonly class Admin implements ISettings {
-	public function __construct(private Configuration $config, private IURLGenerator $urls) {
+	public function __construct(
+		private Configuration $config,
+		private IURLGenerator $urls,
+		private IFactory $languages,
+	) {
 	}
 
 	public function getForm(): TemplateResponse {
@@ -30,6 +35,7 @@ final readonly class Admin implements ISettings {
 			'revision' => $this->config->revision(),
 			'saveUrl' => $this->urls->linkToRoute(Application::ID . '.settings.save'),
 			'previewUrl' => $this->urls->linkToRoute(Application::ID . '.settings.preview'),
+			'manualUrl' => Manual::url($this->languages->findLanguage()) . '#configure',
 		], '');
 	}
 

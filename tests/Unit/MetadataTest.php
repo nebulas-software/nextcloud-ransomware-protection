@@ -7,10 +7,34 @@ declare(strict_types=1);
 
 namespace OCA\RansomwareProtection\Tests\Unit;
 
+use OCA\RansomwareProtection\Settings\Manual;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SimpleXMLElement;
 
 final class MetadataTest extends TestCase {
+	public static function languages(): iterable {
+		yield ['en', '/en/docs/nextcloud-ransomware-protection/'];
+		yield ['it', '/it/documentazione/protezione-ransomware-nextcloud/'];
+		yield ['fr_CA', '/fr/documentation/protection-rancongiciels-nextcloud/'];
+		yield ['es-419', '/es/documentacion/proteccion-ransomware-nextcloud/'];
+		yield ['DE_de', '/de/dokumentation/nextcloud-ransomware-schutz/'];
+		yield ['pl', '/en/docs/nextcloud-ransomware-protection/'];
+		yield ['', '/en/docs/nextcloud-ransomware-protection/'];
+	}
+
+	#[DataProvider('languages')]
+	public function testManualFollowsTheUserLanguageOrFallsBackToEnglish(string $language, string $path): void {
+		self::assertSame('https://nebulas-software.com' . $path, Manual::url($language));
+	}
+
+	public function testStoreDocumentationOpensTheRelevantManualSection(): void {
+		$info = simplexml_load_file(__DIR__ . '/../../appinfo/info.xml');
+		$manual = 'https://nebulas-software.com/en/docs/nextcloud-ransomware-protection/';
+		self::assertSame($manual . '#respond', (string)$info->documentation->user);
+		self::assertSame($manual . '#configure', (string)$info->documentation->admin);
+	}
+
 	public function testStoreIdentityAndEntryPoints(): void {
 		$info = simplexml_load_file(__DIR__ . '/../../appinfo/info.xml');
 		self::assertInstanceOf(SimpleXMLElement::class, $info);

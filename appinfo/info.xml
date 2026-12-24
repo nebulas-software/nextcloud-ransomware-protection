@@ -21,6 +21,10 @@ Legitimate batch changes can trigger alerts. Some attacks may go undetected. Thi
 	<types>
 		<dav/>
 	</types>
+	<documentation>
+		<user>https://nebulas-software.com/en/docs/nextcloud-ransomware-protection/#respond</user>
+		<admin>https://nebulas-software.com/en/docs/nextcloud-ransomware-protection/#configure</admin>
+	</documentation>
 	<category>files</category>
 	<category>monitoring</category>
 	<category>security</category>

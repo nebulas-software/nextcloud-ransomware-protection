@@ -9,6 +9,7 @@
 - Automatic blocking at the configured limit and administrator alerts with the affected account, activity, time window and pause duration. Monitor mode reports bursts without blocking changes.
 - A monitor-only mode, a file name preview, local rule lists, configurable pause timing and administrator notifications.
 - Automatic expiry of incident records and an administrator command to clear a pause.
+- Links to the Nebulas Software manual from administrator and personal settings in English, Italian, French, Spanish and German.
 - Reviewed indicators for Akira, Black Basta, Medusa and Rhysida.
 
 ### Changed

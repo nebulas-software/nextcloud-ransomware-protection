@@ -10,6 +10,10 @@ account and alert administrators. Files stay readable.
 > of the [original app](https://apps.nextcloud.com/apps/ransomware_protection) is pending.
 > No signed Nebulas release is available in the Nextcloud App Store yet.
 
+[Read the manual](https://nebulas-software.com/en/docs/nextcloud-ransomware-protection/) ·
+[Configure protection](https://nebulas-software.com/en/docs/nextcloud-ransomware-protection/#configure) ·
+[Respond to a sync pause](https://nebulas-software.com/en/docs/nextcloud-ransomware-protection/#respond)
+
 ![Preview of the Nextcloud administrator settings with a sample ransomware rule match](docs/admin-settings.png)
 
 ## What the app checks

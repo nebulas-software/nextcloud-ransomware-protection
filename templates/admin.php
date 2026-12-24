@@ -151,7 +151,7 @@ $policy = $_['policy'];
 
 		<footer>
 			<span><?php p($l->t('Checks run locally. Some attacks may go undetected. Keep tested backups.')); ?></span>
-			<a href="https://github.com/nebulas-software/nextcloud-ransomware-protection#readme" rel="noreferrer noopener" target="_blank"><?php p($l->t('Documentation')); ?> ↗</a>
+			<a href="<?php p($_['manualUrl']); ?>" rel="noreferrer noopener" target="_blank"><?php p($l->t('Configure ransomware protection')); ?> ↗</a>
 		</footer>
 	</form>
 </section>

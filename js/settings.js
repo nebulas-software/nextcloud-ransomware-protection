@@ -64,16 +64,23 @@
 
 		let saved = JSON.stringify(policy())
 
+		function disableNumber(field, disabled) {
+			// A disabled input skips browser validation but is still part of the saved policy.
+			if (disabled && !field.validity.valid) field.value = field.defaultValue
+			field.disabled = disabled
+		}
+
 		function refresh() {
 			const monitor = fields.mode.value === 'monitor'
 			fields.autoPause.disabled = monitor
 			const pauseForNames = fields.autoPause.checked && !monitor
-			fields.threshold.disabled = fields.windowMinutes.disabled = !pauseForNames
+			disableNumber(fields.threshold, !pauseForNames)
+			disableNumber(fields.windowMinutes, !pauseForNames)
 			const activity = operations.some(operation => fields[operation + 'Threshold'].valueAsNumber > 0)
 			for (const operation of operations) {
-				fields[operation + 'Window'].disabled = fields[operation + 'Threshold'].valueAsNumber === 0
+				disableNumber(fields[operation + 'Window'], fields[operation + 'Threshold'].valueAsNumber === 0)
 			}
-			fields.holdMinutes.disabled = monitor || (!pauseForNames && !activity)
+			disableNumber(fields.holdMinutes, monitor || (!pauseForNames && !activity))
 			fields.notify.disabled = monitor
 			fields.notifyAdmins.disabled = !pauseForNames && !activity
 			const dirty = JSON.stringify(policy()) !== saved

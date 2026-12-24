@@ -32,19 +32,23 @@ final readonly class Notifier implements INotifier {
 		}
 		$l = $this->languages->get(Application::ID, $languageCode);
 		$params = $notification->getSubjectParameters();
+		$duration = $l->n('%n minute', '%n minutes', (int)($params['minutes'] ?? 0));
 		$subject = match ($notification->getSubject()) {
 			'blocked' => $l->t('Ransomware protection blocked a suspicious file name'),
-			'paused' => $l->t('Ransomware protection paused your file changes for %s minutes', [$params['minutes']]),
-			'admin' => $l->t('Ransomware protection paused file changes for %1$s for %2$s minutes', [$params['uid'], $params['minutes']]),
+			'paused' => $l->t('Ransomware protection paused your file changes for %s', [$duration]),
+			'admin' => $l->t('Ransomware protection paused file changes for %1$s for %2$s', [$params['uid'], $duration]),
 			'monitor' => $l->t('Ransomware protection detected unusual activity for %s in monitor mode', [$params['uid']]),
 			default => throw new UnknownNotificationException(),
 		};
 		if (isset($params['operation'])) {
-			$limit = [$params['threshold'], $params['windowMinutes']];
+			$limit = [
+				$l->n('%n file', '%n files', (int)$params['threshold']),
+				$l->n('%n minute', '%n minutes', (int)$params['windowMinutes']),
+			];
 			$message = match ($params['operation']) {
-				'overwrite' => $l->t('Overwrites reached the limit of %1$s files in %2$s minutes.', $limit),
-				'delete' => $l->t('Deletions reached the limit of %1$s files in %2$s minutes.', $limit),
-				'rename' => $l->t('Renames and moves reached the limit of %1$s files in %2$s minutes.', $limit),
+				'overwrite' => $l->t('Overwrites reached the limit of %1$s in %2$s.', $limit),
+				'delete' => $l->t('Deletions reached the limit of %1$s in %2$s.', $limit),
+				'rename' => $l->t('Renames and moves reached the limit of %1$s in %2$s.', $limit),
 				default => throw new UnknownNotificationException(),
 			};
 			$message .= ' ' . $l->t('Check the affected device and confirm the changes were intentional.');

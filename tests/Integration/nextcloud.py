@@ -1,5 +1,7 @@
 """Exercise a disposable Nextcloud server with real DAV requests and SQLite."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, ExitStack
 import hashlib
 import html
 import http.client
@@ -13,6 +15,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
@@ -40,19 +43,23 @@ def occ(*args):
     subprocess.run(["php", "occ", *args], check=True)
 
 
-def request(method, path, expected, data=None, user="admin", **headers):
+def send(method, path, data=None, user="admin", port=None, **headers):
     token = base64.b64encode(f"{user}:{PASSWORD}".encode()).decode()
-    connection = http.client.HTTPConnection("127.0.0.1", PORT, timeout=20)
+    connection = http.client.HTTPConnection("127.0.0.1", port or PORT, timeout=20)
     try:
         connection.request(method, quote(path, safe="/?=&"), data,
                            {"Authorization": f"Basic {token}", **headers})
         response = connection.getresponse()
-        body = response.read()
-        if response.status != expected:
-            raise AssertionError(f"{method} {path}: expected {expected}, got {response.status} {body[:350]!r}")
-        return body
+        return response.status, response.read()
     finally:
         connection.close()
+
+
+def request(method, path, expected, data=None, user="admin", **headers):
+    status, body = send(method, path, data, user, **headers)
+    if status != expected:
+        raise AssertionError(f"{method} {path}: expected {expected}, got {status} {body[:350]!r}")
+    return body
 
 
 def test_files():
@@ -112,9 +119,9 @@ def test_chunks():
     request("DELETE", upload, 204)
 
 
-def alerts():
+def alerts(user="admin"):
     notices = json.loads(request("GET", "/ocs/v2.php/apps/notifications/api/v2/notifications?format=json",
-                                 200, **{"OCS-APIRequest": "true"}))["ocs"]["data"]
+                                 200, user=user, **{"OCS-APIRequest": "true"}))["ocs"]["data"]
     return [notice for notice in notices if notice["app"] == APP]
 
 
@@ -227,6 +234,29 @@ def activity_alert(kind, count, minutes, monitor=False):
     return notices
 
 
+def test_parallel_overwrites():
+    clear_activity()
+    names = [f"private-parallel-{i}" for i in range(4)]
+    for name in names:
+        other_file("PUT", name, 201, b"original")
+    ready = threading.Barrier(len(names), timeout=10)
+
+    def edit(name, port):
+        ready.wait()
+        return send("PUT", OTHER + name, b"changed", user="other", port=port)[0]
+
+    # The built-in PHP server handles only one request at a time per process.
+    with ExitStack() as workers:
+        ports = [PORT] + [workers.enter_context(server()) for _ in names[1:]]
+        with ThreadPoolExecutor(max_workers=len(ports)) as pool:
+            statuses = list(pool.map(edit, names, ports))
+    assert sorted(statuses) == [204, 204, 403, 403], statuses
+    for name, status in zip(names, statuses):
+        assert other_file("GET", name, 200) == (b"changed" if status == 204 else b"original")
+    assert len(activity_alert("Overwrites", 3, 4)) == 1
+    other_file("PUT", "private-after-parallel", 403, b"new")
+
+
 def test_overwrites():
     clear_activity()
     occ("ransomware_protection:block", "admin", "--clear")
@@ -331,6 +361,15 @@ def test_activity_settings():
     other_file("DELETE", "private-four", 403)
     assert other_file("GET", "private-four", 200) == b"original"
     assert before == alerts(), "Unexpected notification to administrators"
+    clear_activity()
+    single = {**policy(delete=1), "holdMinutes": 1, "threshold": 0, "notify": False}
+    single["activity"]["delete"]["windowMinutes"] = 1
+    configure(single)
+    before = alerts("other")
+    other_file("DELETE", "private-four", 403)
+    assert before == alerts("other"), "Unexpected notification to the affected user"
+    assert any("other" in n["subject"] and n["subject"].endswith("for 1 minute")
+               and "1 file in 1 minute." in n["message"] for n in alerts())
 
 
 def install():
@@ -352,21 +391,31 @@ def install():
     subprocess.run(["tar", "-xf", package, "-C", "apps"], check=True)
 
 
-def run():
+@contextmanager
+def server():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
-        global PORT
-        PORT = sock.getsockname()[1]
-    server = subprocess.Popen(["php", "-S", f"127.0.0.1:{PORT}"], stderr=subprocess.DEVNULL)
+        port = sock.getsockname()[1]
+    process = subprocess.Popen(["php", "-S", f"127.0.0.1:{port}"], stderr=subprocess.DEVNULL)
     try:
         for _ in range(50):
             try:
-                request("GET", "/status.php", 200)
+                request("GET", "/status.php", 200, port=port)
                 break
             except ConnectionRefusedError:
                 time.sleep(0.1)
+        else:
+            raise RuntimeError("Nextcloud server did not start")
+        yield port
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+
+def run():
+    try:
         for test in (test_files, test_bulk, test_chunks, test_notifications, test_settings,
-                     test_admin_alert_and_persistence, test_overwrites, test_deletions,
+                     test_admin_alert_and_persistence, test_parallel_overwrites, test_overwrites, test_deletions,
                      test_renames, test_replacements_and_bulk, test_activity_settings):
             test()
             print(test.__name__, "OK", flush=True)
@@ -377,14 +426,12 @@ def run():
                 item = json.loads(line)
                 print(item.get("app"), str(item.get("message"))[:260].replace(PASSWORD, "***"))
         raise
-    finally:
-        server.terminate()
-        server.wait(timeout=10)
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as root:
         os.chdir(root)
         install()
-        run()
+        with server() as PORT:
+            run()
         os.chdir(SOURCE)

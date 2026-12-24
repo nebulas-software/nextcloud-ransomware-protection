@@ -1,0 +1,48 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Nebulas Software
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\RansomwareProtection\Notification;
+
+use OCA\RansomwareProtection\AppInfo\Application;
+use OCP\IURLGenerator;
+use OCP\L10N\IFactory;
+use OCP\Notification\INotification;
+use OCP\Notification\INotifier;
+use OCP\Notification\UnknownNotificationException;
+
+final readonly class Notifier implements INotifier {
+	public function __construct(private IFactory $languages, private IURLGenerator $urls) {
+	}
+
+	public function getID(): string {
+		return Application::ID;
+	}
+
+	public function getName(): string {
+		return $this->languages->get(Application::ID)->t('Ransomware protection');
+	}
+
+	public function prepare(INotification $notification, string $languageCode): INotification {
+		if ($notification->getApp() !== Application::ID) {
+			throw new UnknownNotificationException();
+		}
+		$l = $this->languages->get(Application::ID, $languageCode);
+		$params = $notification->getSubjectParameters();
+		$subject = match ($notification->getSubject()) {
+			'blocked' => $l->t('Ransomware protection blocked a suspicious file name'),
+			'paused' => $l->t('Ransomware protection paused your file changes for %s minutes', [$params['minutes']]),
+			'admin' => $l->t('Ransomware protection paused file changes for %1$s for %2$s minutes', [$params['uid'], $params['minutes']]),
+			default => throw new UnknownNotificationException(),
+		};
+		$message = $notification->getSubject() === 'admin'
+			? $l->t('Several distinct file names matched ransomware rules. Check the affected device with the user before resuming sync.')
+			: $l->t('Stop syncing and check your device. Contact your administrator before retrying. A matching file name alone does not prove infection.');
+		return $notification->setParsedSubject($subject)
+			->setParsedMessage($message)
+			->setIcon($this->urls->getAbsoluteURL($this->urls->imagePath(Application::ID, 'app.svg')));
+	}
+}

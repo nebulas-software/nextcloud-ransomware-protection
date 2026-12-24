@@ -1,0 +1,9 @@
+{
+  "workflows": {
+    "ci.yml": {
+      "category": "ci",
+      "purpose": "Validate the app on the PHP versions supported by Nextcloud 35."
+    }
+  },
+  "retired": []
+}

@@ -11,8 +11,8 @@ declare(strict_types=1);
 	<?php if ($_['held']): ?>
 		<p class="warning"><?php p($l->t('WebDAV file changes are temporarily paused. You can still read your files. Stop syncing and contact your administrator to check your device.')); ?></p>
 	<?php elseif ($_['monitor']): ?>
-		<p><?php p($l->t('Your administrator is monitoring suspicious file names. Matching files can still sync.')); ?></p>
+		<p><?php p($l->t('Your administrator is monitoring suspicious file names and unusual file activity. You can continue syncing.')); ?></p>
 	<?php else: ?>
-		<p><?php p($l->t('WebDAV uploads, copies and moves with names matching ransomware rules are blocked. If a file is blocked, stop syncing and ask your administrator to review the match.')); ?></p>
+		<p><?php p($l->t('WebDAV file changes can be blocked for suspicious names or unusually many overwrites, deletions or renames. If changes are blocked, stop syncing and contact your administrator.')); ?></p>
 	<?php endif; ?>
 </section>

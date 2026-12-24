@@ -140,7 +140,7 @@
 	padding-block-start: 22px;
 	border-top: 1px solid var(--rp-line);
 }
-#rp-settings .rp-switch { justify-content: space-between; font-size: inherit; font-weight: inherit; }
+#rp-settings .rp-switch { justify-content: space-between; gap: 12px; font-size: inherit; font-weight: inherit; }
 #rp-settings input:is([type=checkbox], [type=radio]) {
 	appearance: auto;
 	display: inline-block;
@@ -175,7 +175,15 @@
 }
 #rp-settings input[role=switch]:checked { background: var(--rp-accent); }
 #rp-settings input[role=switch]:checked::before { margin-inline-start: 21px; }
-#rp-settings .rp-numbers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#rp-settings .rp-limits, #rp-settings .rp-duration {
+	display: grid;
+	align-items: center;
+	grid-template-columns: 1.5fr 1fr 1fr;
+	gap: 10px 12px;
+	margin-block-start: 16px;
+}
+#rp-settings .rp-limits span:nth-child(-n+3) { font-size: .92em; font-weight: 600; }
+#rp-settings .rp-duration { grid-template-columns: 1fr minmax(82px, 28%); }
 #rp-settings .rp-numbers label, #rp-settings details label { font-size: .92em; font-weight: 600; }
 #rp-settings :is(input[type=text], input[type=number], textarea) {
 	margin: 0;
@@ -202,7 +210,7 @@
 	font-weight: normal;
 	pointer-events: none;
 }
-#rp-settings :is(.rp-numbers, .rp-check, .rp-switch) :disabled, #rp-settings .rp-check:has(:disabled) span { opacity: .55; cursor: default; }
+#rp-settings :is(.rp-numbers, .rp-duration, .rp-limits, .rp-check, .rp-switch) :disabled, #rp-settings .rp-check:has(:disabled) span { opacity: .55; cursor: default; }
 #rp-settings .rp-check {
 	display: flex;
 	align-items: flex-start;
@@ -295,8 +303,8 @@
 }
 @container protection (max-width: 480px) {
 	#rp-settings .rp-modes { grid-template-columns: 1fr; }
-	#rp-settings .rp-numbers { grid-template-columns: 1fr 1fr; }
-	#rp-settings .rp-numbers label:first-child { grid-column: 1 / -1; }
+	#rp-settings .rp-limits { gap: 8px; grid-template-columns: 1fr minmax(64px, 24%) minmax(76px, 28%); }
+	#rp-settings .rp-limits input { padding-inline: 8px; }
 	#rp-settings .rp-actions { width: 100%; }
 	#rp-settings .rp-preview { padding: 16px; }
 	#rp-settings .rp-symbol { width: 42px; height: 42px; border-radius: 12px; }

@@ -12,6 +12,13 @@ use TypeError;
 
 final readonly class Policy {
 	public const LISTS = ['extensions', 'notes', 'excludedExtensions', 'excludedNotes'];
+	public const ACTIVITY_DEFAULTS = [
+		'overwrite' => ['threshold' => 50, 'windowMinutes' => 5],
+		'delete' => ['threshold' => 50, 'windowMinutes' => 5],
+		'rename' => ['threshold' => 50, 'windowMinutes' => 5],
+	];
+	// Bound the size of the three fingerprint windows in the per-account record.
+	public const MAX_ACTIVITY_THRESHOLD = 250;
 
 	public function __construct(
 		public string $mode = 'block',
@@ -25,12 +32,24 @@ final readonly class Policy {
 		public array $notes = [],
 		public array $excludedExtensions = [],
 		public array $excludedNotes = [],
+		public array $activity = self::ACTIVITY_DEFAULTS,
 	) {
 		if (!in_array($mode, ['block', 'monitor'], true)
 			|| $threshold < 0 || $threshold > 100
 			|| $windowMinutes < 1 || $windowMinutes > 1440
 			|| $holdMinutes < 1 || $holdMinutes > 1440) {
 			throw new InvalidArgumentException('Invalid protection mode or response limits.');
+		}
+		if (count($activity) !== count(self::ACTIVITY_DEFAULTS)) {
+			throw new InvalidArgumentException('Provide all three file activity limits.');
+		}
+		foreach (self::ACTIVITY_DEFAULTS as $operation => $_) {
+			$rule = $activity[$operation] ?? null;
+			if (!is_array($rule) || count($rule) !== 2
+				|| !is_int($rule['threshold'] ?? null) || $rule['threshold'] < 0 || $rule['threshold'] > self::MAX_ACTIVITY_THRESHOLD
+				|| !is_int($rule['windowMinutes'] ?? null) || $rule['windowMinutes'] < 1 || $rule['windowMinutes'] > 1440) {
+				throw new InvalidArgumentException('Use 0–250 files and 1–1,440 minutes for each activity.');
+			}
 		}
 	}
 

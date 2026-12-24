@@ -1,5 +1,7 @@
 """Exercise a disposable Nextcloud server with real DAV requests and SQLite."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, ExitStack
 import hashlib
 import html
 import http.client
@@ -13,6 +15,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
@@ -24,25 +27,39 @@ APP = "ransomware_protection"
 SOURCE = Path(__file__).resolve().parents[2]
 PASSWORD = secrets.token_urlsafe(24)
 FILES = "/remote.php/dav/files/admin/"
+OTHER = "/remote.php/dav/files/other/"
+
+
+def policy(mode="block", overwrite=3, delete=2, rename=3):
+    return {"mode": mode, "extensions": [".studio"], "threshold": 2, "notify": True,
+            "notifyAdmins": True, "windowMinutes": 30, "holdMinutes": 15, "notes": [],
+            "excludedExtensions": [".locked"], "excludedNotes": [], "includeCommon": False,
+            "activity": {"overwrite": {"threshold": overwrite, "windowMinutes": 4},
+                         "delete": {"threshold": delete, "windowMinutes": 5},
+                         "rename": {"threshold": rename, "windowMinutes": 6}}}
 
 
 def occ(*args):
     subprocess.run(["php", "occ", *args], check=True)
 
 
-def request(method, path, expected, data=None, user="admin", **headers):
+def send(method, path, data=None, user="admin", port=None, **headers):
     token = base64.b64encode(f"{user}:{PASSWORD}".encode()).decode()
-    connection = http.client.HTTPConnection("127.0.0.1", PORT, timeout=20)
+    connection = http.client.HTTPConnection("127.0.0.1", port or PORT, timeout=20)
     try:
         connection.request(method, quote(path, safe="/?=&"), data,
                            {"Authorization": f"Basic {token}", **headers})
         response = connection.getresponse()
-        body = response.read()
-        if response.status != expected:
-            raise AssertionError(f"{method} {path}: expected {expected}, got {response.status} {body[:350]!r}")
-        return body
+        return response.status, response.read()
     finally:
         connection.close()
+
+
+def request(method, path, expected, data=None, user="admin", **headers):
+    status, body = send(method, path, data, user, **headers)
+    if status != expected:
+        raise AssertionError(f"{method} {path}: expected {expected}, got {status} {body[:350]!r}")
+    return body
 
 
 def test_files():
@@ -76,13 +93,17 @@ def test_files():
     occ("ransomware_protection:block", "admin", "--clear")
 
 
-def test_bulk():
+def bulk(names, user):
     parts = b""
-    for name in ["bulk.txt", "bulk.akira"]:
+    for name in names:
         parts += (f"--batch\r\nX-File-Path: {name}\r\nContent-Length: 2\r\n"
                   f"OC-Checksum: SHA256:{hashlib.sha256(b'ok').hexdigest()}\r\n\r\nok\r\n").encode()
-    result = json.loads(request("POST", "/remote.php/dav/bulk", 200, parts + b"--batch--\r\n",
-                                **{"Content-Type": "multipart/related; boundary=batch"}))
+    return json.loads(request("POST", "/remote.php/dav/bulk", 200, parts + b"--batch--\r\n", user=user,
+                              **{"Content-Type": "multipart/related; boundary=batch"}))
+
+
+def test_bulk():
+    result = bulk(["bulk.txt", "bulk.akira"], "admin")
     assert not result["bulk.txt"]["error"], result
     assert result["bulk.akira"]["error"], result
     request("GET", FILES + "bulk.akira", 404)
@@ -98,9 +119,9 @@ def test_chunks():
     request("DELETE", upload, 204)
 
 
-def alerts():
+def alerts(user="admin"):
     notices = json.loads(request("GET", "/ocs/v2.php/apps/notifications/api/v2/notifications?format=json",
-                                 200, **{"OCS-APIRequest": "true"}))["ocs"]["data"]
+                                 200, user=user, **{"OCS-APIRequest": "true"}))["ocs"]["data"]
     return [notice for notice in notices if notice["app"] == APP]
 
 
@@ -145,26 +166,27 @@ def post(client, url, payload, token, expected=200):
 def test_settings():
     client, page = session("admin", "/settings/admin/" + APP)
     assert "Nebulas Software" in page and ".legacy" in page
+    for operation in ("overwrite", "delete", "rename"):
+        assert f'name="{operation}Threshold"' in page and f'name="{operation}Window"' in page
     token, revision = attr(page, "requesttoken"), attr(page, "revision")
     save, preview = attr(page, "save-url"), attr(page, "preview-url")
     other, personal = session("other", "/settings/user/security")
     assert "Ransomware protection" in personal and "data-save-url" not in personal
-    policy = {"mode": "monitor", "extensions": [".studio"], "threshold": 2, "notify": True,
-              "notifyAdmins": True, "windowMinutes": 30, "holdMinutes": 15, "notes": [],
-              "excludedExtensions": [".locked"], "excludedNotes": [], "includeCommon": False}
-    changes = {"policy": policy, "revision": revision}
+    draft = policy("monitor")
+    changes = {"policy": draft, "revision": revision}
     post(other, save, changes, attr(personal, "requesttoken"), 403)
-    post(other, preview, {"policy": policy, "filename": "test.txt"}, attr(personal, "requesttoken"), 403)
+    post(other, preview, {"policy": draft, "filename": "test.txt"}, attr(personal, "requesttoken"), 403)
     post(client, save, changes, "", 412)
-    post(client, save, {**changes, "policy": {**policy, "threshold": -1}}, token, 422)
-    post(client, preview, {"policy": policy, "filename": "/dir/name.txt"}, token, 422)
-    result = post(client, preview, {"policy": policy, "filename": "example.STUDIO"}, token)
+    post(client, save, {**changes, "policy": {**draft, "threshold": -1}}, token, 422)
+    post(client, save, {**changes, "policy": policy(rename=251)}, token, 422)
+    post(client, preview, {"policy": draft, "filename": "/dir/name.txt"}, token, 422)
+    result = post(client, preview, {"policy": draft, "filename": "example.STUDIO"}, token)
     assert result["match"] == {"kind": "extension", "rule": ".studio"}
     request("PUT", FILES + "preview.studio", 201, b"safe")
     saved = post(client, save, changes, token)
     request("PUT", FILES + "monitor.akira", 201, b"safe")
     post(client, save, changes, token, 409)
-    policy["mode"] = "block"
+    draft["mode"] = "block"
     changes["revision"] = saved["revision"]
     post(client, save, changes, token)
     request("PUT", FILES + "approved.locked", 201, b"safe")
@@ -189,6 +211,167 @@ def test_admin_alert_and_persistence():
     request("PUT", other + "three.studio", 403, b"test", user="other")
 
 
+def other_file(method, name, status, data=None, destination=None, legacy=False):
+    base = "/remote.php/webdav/" if legacy else OTHER
+    headers = {"Destination": f"http://127.0.0.1:{PORT}{base}{destination}"} if destination else {}
+    return request(method, base + name, status, data, user="other", **headers)
+
+
+def clear_activity():
+    occ("ransomware_protection:block", "other", "--clear")
+
+
+def activity_alert(kind, count, minutes, monitor=False):
+    notices = [n for n in alerts() if "other" in n["subject"] and kind in n["message"]]
+    assert notices, f"Missing {kind} alert for other"
+    notice = notices[0]
+    assert f"{count} files" in notice["message"] and f"{minutes} minutes" in notice["message"], notice
+    if monitor:
+        assert "paused" not in notice["subject"] and "monitor" in notice["subject"].lower(), notice
+    else:
+        assert "paused" in notice["subject"] and "15 minutes" in notice["subject"], notice
+    assert "private-" not in json.dumps(notice)
+    return notices
+
+
+def test_parallel_overwrites():
+    clear_activity()
+    names = [f"private-parallel-{i}" for i in range(4)]
+    for name in names:
+        other_file("PUT", name, 201, b"original")
+    ready = threading.Barrier(len(names), timeout=10)
+
+    def edit(name, port):
+        ready.wait()
+        return send("PUT", OTHER + name, b"changed", user="other", port=port)[0]
+
+    # The built-in PHP server handles only one request at a time per process.
+    with ExitStack() as workers:
+        ports = [PORT] + [workers.enter_context(server()) for _ in names[1:]]
+        with ThreadPoolExecutor(max_workers=len(ports)) as pool:
+            statuses = list(pool.map(edit, names, ports))
+    assert sorted(statuses) == [204, 204, 403, 403], statuses
+    for name, status in zip(names, statuses):
+        assert other_file("GET", name, 200) == (b"changed" if status == 204 else b"original")
+    assert len(activity_alert("Overwrites", 3, 4)) == 1
+    other_file("PUT", "private-after-parallel", 403, b"new")
+
+
+def test_overwrites():
+    clear_activity()
+    occ("ransomware_protection:block", "admin", "--clear")
+    names = ["private-one", "private-two.txt", "private-three.locked", "private-four"]
+    for name in names:
+        other_file("PUT", name, 201, b"original")
+    before = alerts()
+    for _ in range(4):
+        other_file("PUT", names[0], 204, b"edited")
+    other_file("MOVE", names[0], 201, destination="private-new")
+    other_file("PUT", "private-new", 204, b"edited again")
+    other_file("PUT", names[1], 204, b"legacy", legacy=True)
+    request("PUT", FILES + "approved.locked", 204, b"independent")
+    assert before == alerts(), "Ordinary edits sent an alert"
+    # The excluded suffix must have no effect on behavioral detection.
+    other_file("PUT", names[2], 403, b"replacement")
+    assert other_file("GET", names[2], 200) == b"original"
+    notices = activity_alert("Overwrites", 3, 4)
+    occ("app:disable", APP)
+    occ("app:enable", APP)
+    other_file("DELETE", names[3], 403)
+    other_file("PUT", "new-file.txt", 403, b"new")
+    other_file("MOVE", names[2], 403, destination="private-moved")
+    assert notices == activity_alert("Overwrites", 3, 4)
+    request("PUT", FILES + "unaffected.txt", 201, b"ok")
+    clear_activity()
+    other_file("PUT", names[2], 204, b"resumed")
+
+
+def test_deletions():
+    clear_activity()
+    other_file("DELETE", "private-new", 204)
+    other_file("DELETE", "private-two.txt", 403, legacy=True)
+    assert other_file("GET", "private-two.txt", 200) == b"legacy"
+    activity_alert("Deletions", 2, 5)
+    clear_activity()
+    other_file("MKCOL", "private-folder", 201)
+    other_file("MKCOL", "private-folder/sub", 201)
+    other_file("PUT", "private-folder/a", 201, b"a")
+    other_file("PUT", "private-folder/sub/b", 201, b"b")
+    other_file("DELETE", "private-folder", 403)
+    assert other_file("GET", "private-folder/sub/b", 200) == b"b"
+
+
+def test_renames():
+    clear_activity()
+    for i in range(4):
+        other_file("COPY", "private-four", 201, destination=f"private-copy-{i}")
+    for source, target in [("private-copy-0", "private-x"), ("private-x", "private-y"),
+                           ("private-y", "private-z"), ("private-copy-1", "private-copy-2")]:
+        other_file("MOVE", source, 204 if target == "private-copy-2" else 201, destination=target)
+    other_file("MOVE", "private-copy-3", 403, destination="private-last")
+    assert other_file("GET", "private-copy-3", 200) == b"original"
+    other_file("GET", "private-last", 404)
+    activity_alert("Renames", 3, 6)
+
+
+def test_replacements_and_bulk():
+    clear_activity()
+    other_file("COPY", "private-four", 204, destination="private-z")
+    other_file("MOVE", "private-copy-2", 204, destination="private-copy-3")
+    upload = "/remote.php/dav/uploads/other/replacement"
+    dest = f"http://127.0.0.1:{PORT}{OTHER}private-four"
+    request("MKCOL", upload, 201, user="other", Destination=dest)
+    request("PUT", upload + "/00001", 201, b"part", user="other", Destination=dest)
+    request("MOVE", upload + "/.file", 403, user="other", Destination=dest, **{"OC-Total-Length": "4"})
+    assert other_file("GET", "private-four", 200) == b"original"
+    request("DELETE", upload, 204, user="other")
+    clear_activity()
+    names = [f"private-bulk-{i}" for i in range(4)]
+    for name in names:
+        other_file("PUT", name, 201, b"original")
+    result = bulk(["private-fresh", *names], "other")
+    assert not result["private-fresh"]["error"], result
+    assert [result[name]["error"] for name in names] == [False, False, True, True], result
+    assert other_file("GET", names[1], 200) == b"ok"
+    assert other_file("GET", names[2], 200) == b"original"
+
+
+def test_activity_settings():
+    clear_activity()
+    client, page = session("admin", "/settings/admin/" + APP)
+    revision = attr(page, "revision")
+
+    def configure(settings):
+        nonlocal revision
+        payload = {"policy": settings, "revision": revision}
+        revision = post(client, attr(page, "save-url"), payload, attr(page, "requesttoken"))["revision"]
+
+    configure(policy("monitor", overwrite=2))
+    for i in range(2):
+        other_file("PUT", f"private-bulk-{i}", 204, b"allowed")
+    reports = activity_alert("Overwrites", 2, 4, monitor=True)
+    for i in range(2, 4):
+        other_file("PUT", f"private-bulk-{i}", 204, b"allowed")
+    assert reports == activity_alert("Overwrites", 2, 4, monitor=True)
+    configure({**policy(overwrite=0, delete=1), "threshold": 0, "notifyAdmins": False})
+    for i in range(4):
+        other_file("PUT", f"private-bulk-{i}", 204, b"allowed")
+    other_file("PUT", "still-blocked.studio", 403, b"test")
+    before = alerts()
+    other_file("DELETE", "private-four", 403)
+    assert other_file("GET", "private-four", 200) == b"original"
+    assert before == alerts(), "Unexpected notification to administrators"
+    clear_activity()
+    single = {**policy(delete=1), "holdMinutes": 1, "threshold": 0, "notify": False}
+    single["activity"]["delete"]["windowMinutes"] = 1
+    configure(single)
+    before = alerts("other")
+    other_file("DELETE", "private-four", 403)
+    assert before == alerts("other"), "Unexpected notification to the affected user"
+    assert any("other" in n["subject"] and n["subject"].endswith("for 1 minute")
+               and "1 file in 1 minute." in n["message"] for n in alerts())
+
+
 def install():
     archive = Path("nextcloud.tar.bz2")
     subprocess.run(["curl", "-fsSL", "--connect-timeout", "20", "--max-time", "300", "--retry", "2", "-o", str(archive),
@@ -208,21 +391,32 @@ def install():
     subprocess.run(["tar", "-xf", package, "-C", "apps"], check=True)
 
 
-def run():
+@contextmanager
+def server():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
-        global PORT
-        PORT = sock.getsockname()[1]
-    server = subprocess.Popen(["php", "-S", f"127.0.0.1:{PORT}"], stderr=subprocess.DEVNULL)
+        port = sock.getsockname()[1]
+    process = subprocess.Popen(["php", "-S", f"127.0.0.1:{port}"], stderr=subprocess.DEVNULL)
     try:
         for _ in range(50):
             try:
-                request("GET", "/status.php", 200)
+                request("GET", "/status.php", 200, port=port)
                 break
             except ConnectionRefusedError:
                 time.sleep(0.1)
+        else:
+            raise RuntimeError("Nextcloud server did not start")
+        yield port
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+
+def run():
+    try:
         for test in (test_files, test_bulk, test_chunks, test_notifications, test_settings,
-                     test_admin_alert_and_persistence):
+                     test_admin_alert_and_persistence, test_parallel_overwrites, test_overwrites, test_deletions,
+                     test_renames, test_replacements_and_bulk, test_activity_settings):
             test()
             print(test.__name__, "OK", flush=True)
     except Exception:
@@ -232,14 +426,12 @@ def run():
                 item = json.loads(line)
                 print(item.get("app"), str(item.get("message"))[:260].replace(PASSWORD, "***"))
         raise
-    finally:
-        server.terminate()
-        server.wait(timeout=10)
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as root:
         os.chdir(root)
         install()
-        run()
+        with server() as PORT:
+            run()
         os.chdir(SOURCE)

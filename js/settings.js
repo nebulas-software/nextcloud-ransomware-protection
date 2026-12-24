@@ -41,6 +41,7 @@
 		const result = form.querySelector('#rp-result')
 		const list = field => field.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
 		const lists = [...form.querySelectorAll('textarea')]
+		const operations = [...form.querySelectorAll('[data-operation]')].map(item => item.dataset.operation)
 		let pending = false
 		let previewId = 0
 
@@ -53,20 +54,35 @@
 				includeCommon: fields.includeCommon.checked,
 				notify: fields.notify.checked,
 				notifyAdmins: fields.notifyAdmins.checked,
+				activity: Object.fromEntries(operations.map(operation => [operation, {
+					threshold: fields[operation + 'Threshold'].valueAsNumber,
+					windowMinutes: fields[operation + 'Window'].valueAsNumber,
+				}])),
 				...Object.fromEntries(lists.map(field => [field.name, list(field)])),
 			}
 		}
 
 		let saved = JSON.stringify(policy())
 
+		function disableNumber(field, disabled) {
+			// A disabled input skips browser validation but is still part of the saved policy.
+			if (disabled && !field.validity.valid) field.value = field.defaultValue
+			field.disabled = disabled
+		}
+
 		function refresh() {
 			const monitor = fields.mode.value === 'monitor'
 			fields.autoPause.disabled = monitor
-			const paused = fields.autoPause.checked && !monitor
-			fields.threshold.disabled = fields.windowMinutes.disabled = !paused
-			fields.holdMinutes.disabled = monitor
+			const pauseForNames = fields.autoPause.checked && !monitor
+			disableNumber(fields.threshold, !pauseForNames)
+			disableNumber(fields.windowMinutes, !pauseForNames)
+			const activity = operations.some(operation => fields[operation + 'Threshold'].valueAsNumber > 0)
+			for (const operation of operations) {
+				disableNumber(fields[operation + 'Window'], fields[operation + 'Threshold'].valueAsNumber === 0)
+			}
+			disableNumber(fields.holdMinutes, monitor || (!pauseForNames && !activity))
 			fields.notify.disabled = monitor
-			fields.notifyAdmins.disabled = !paused
+			fields.notifyAdmins.disabled = !pauseForNames && !activity
 			const dirty = JSON.stringify(policy()) !== saved
 			save.disabled = !dirty || pending
 			discard.hidden = !dirty

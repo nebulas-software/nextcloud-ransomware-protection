@@ -3,17 +3,17 @@
       xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
 	<id>ransomware_protection</id>
 	<name>Ransomware protection</name>
-	<summary>Stop suspicious file uploads and renames before they overwrite your files.</summary>
-	<description><![CDATA[Ransomware protection by Nebulas Software checks file names on authenticated Nextcloud Files WebDAV uploads, copies and moves. It recognizes known ransomware suffixes and ransom note names. All matching runs locally.
+	<summary>Block mass overwrites, deletions, renames and suspicious file names.</summary>
+	<description><![CDATA[Ransomware protection by Nebulas Software detects bursts of file changes on authenticated Nextcloud Files WebDAV requests. It counts distinct files per user even when names and extensions stay the same. All checks run locally.
 
-* Block matching writes or monitor them in your Nextcloud log.
-* Test a file name, add local rules and exclude false positives.
-* Pause an account's WebDAV writes and deletions after repeated matches. Keep read access available for recovery.
-* Receive Nextcloud notifications without putting file paths in alerts.
+* Set separate file counts and rolling time windows for overwrites, deletions and renames.
+* Block the request that reaches a limit and pause further changes for the affected account. Files stay readable.
+* Alert administrators in Nextcloud or monitor activity before enforcing limits. Alerts omit file names and paths.
+* Recognize ransomware suffixes and ransom note names. Test a name, add local rules and exclude false positives.
 
 Free and open source under AGPL-3.0-or-later. Based on the original work by Joas Schilling and Nextcloud contributors.
 
-File names alone cannot detect all ransomware. This app does not inspect file contents, repair damaged files or protect direct server writes. Keep independent, tested backups.]]></description>
+Legitimate batch changes can trigger alerts. Some attacks may go undetected. This app does not inspect file contents, repair damaged files or protect direct server writes. Keep independent, tested backups.]]></description>
 	<version>2.0.0</version>
 	<licence>agpl</licence>
 	<author homepage="https://nebulas-software.com/">Nebulas Software</author>

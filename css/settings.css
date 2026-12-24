@@ -238,6 +238,7 @@
 	overflow-wrap: anywhere;
 	font-weight: 600;
 }
+#rp-settings [data-state=match] { color: var(--rp-link); }
 #rp-settings [data-state=clear] { color: var(--color-success-text, #146949); }
 #rp-settings [data-state=error], #rp-settings .rp-warning { color: var(--color-error-text, #a32b24); }
 #rp-settings .rp-warning { margin-block-end: 18px; }
@@ -262,7 +263,8 @@
 	border: solid currentColor;
 	border-width: 0 2px 2px 0;
 	transform: rotate(45deg);
-	margin: -4px 6px 0 auto;
+	margin-block-start: -4px;
+	margin-inline: auto 6px;
 }
 #rp-settings details[open] summary::after { transform: rotate(225deg); margin-block-start: 4px; }
 #rp-settings .rp-quantity {

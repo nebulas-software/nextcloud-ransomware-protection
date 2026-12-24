@@ -98,10 +98,14 @@ def test_chunks():
     request("DELETE", upload, 204)
 
 
-def test_notifications():
+def alerts():
     notices = json.loads(request("GET", "/ocs/v2.php/apps/notifications/api/v2/notifications?format=json",
                                  200, **{"OCS-APIRequest": "true"}))["ocs"]["data"]
-    ours = [notice for notice in notices if notice["app"] == APP]
+    return [notice for notice in notices if notice["app"] == APP]
+
+
+def test_notifications():
+    ours = alerts()
     assert any("paused" in notice["subject"] for notice in ours), "Missing pause notification"
     assert "before.locked" not in json.dumps(ours)
 
@@ -169,6 +173,22 @@ def test_settings():
     request("PUT", FILES + "paused.txt", 403, b"test")
 
 
+def test_admin_alert_and_persistence():
+    other = "/remote.php/dav/files/other/"
+    request("PUT", other + "approved.locked", 201, b"test", user="other")
+    request("PUT", other + "one.studio", 403, b"test", user="other")
+    request("PUT", other + "two.akira", 403, b"test", user="other")
+    notices = alerts()
+    assert any("other" in notice["subject"] and "15 minutes" in notice["subject"] for notice in notices)
+    assert "one.studio" not in json.dumps(notices)
+    occ("app:disable", APP)
+    occ("app:enable", APP)
+    request("PUT", other + "paused.txt", 403, b"test", user="other")
+    occ("ransomware_protection:block", "other", "--clear")
+    request("PUT", other + "resumed.txt", 201, b"test", user="other")
+    request("PUT", other + "three.studio", 403, b"test", user="other")
+
+
 def install():
     archive = Path("nextcloud.tar.bz2")
     subprocess.run(["curl", "-fsSL", "--connect-timeout", "20", "--max-time", "300", "--retry", "2", "-o", str(archive),
@@ -201,7 +221,8 @@ def run():
                 break
             except ConnectionRefusedError:
                 time.sleep(0.1)
-        for test in (test_files, test_bulk, test_chunks, test_notifications, test_settings):
+        for test in (test_files, test_bulk, test_chunks, test_notifications, test_settings,
+                     test_admin_alert_and_persistence):
             test()
             print(test.__name__, "OK", flush=True)
     except Exception:

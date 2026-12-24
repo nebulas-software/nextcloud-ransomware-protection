@@ -27,6 +27,7 @@ File names alone cannot detect all ransomware. This app does not inspect file co
 	<website>https://nebulas-software.com/</website>
 	<bugs>https://github.com/nebulas-software/nextcloud-ransomware-protection/issues</bugs>
 	<repository type="git">https://github.com/nebulas-software/nextcloud-ransomware-protection.git</repository>
+	<screenshot>https://raw.githubusercontent.com/nebulas-software/nextcloud-ransomware-protection/main/docs/admin-settings.png</screenshot>
 	<dependencies>
 		<php min-version="8.3"/>
 		<nextcloud min-version="35" max-version="35"/>

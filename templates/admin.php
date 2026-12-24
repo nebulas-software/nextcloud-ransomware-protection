@@ -32,7 +32,7 @@ $policy = $_['policy'];
 			<div class="rp-left">
 				<fieldset>
 					<legend><?php p($l->t('Protection mode')); ?></legend>
-					<p class="rp-sub"><?php p($l->t('Check names on signed-in WebDAV uploads, copies and moves.')); ?></p>
+					<p class="rp-sub"><?php p($l->t('Check uploads, copies and moves from signed-in WebDAV clients.')); ?></p>
 					<div class="rp-modes">
 						<label class="rp-mode">
 							<input type="radio" name="mode" value="block" <?php if ($policy->mode === 'block') { ?>checked<?php } ?>>
@@ -54,7 +54,7 @@ $policy = $_['policy'];
 							<input type="checkbox" name="autoPause" role="switch" <?php if ($policy->threshold > 0) { ?>checked<?php } ?>>
 						</label>
 					</legend>
-					<p class="rp-sub"><?php p($l->t('Pause one account’s WebDAV writes and deletions after repeated matches. Reads stay available.')); ?></p>
+					<p class="rp-sub"><?php p($l->t('After repeated matches, pause writes and deletions for the affected account. The user can still read files.')); ?></p>
 					<div class="rp-numbers">
 						<label><?php p($l->t('Distinct files')); ?>
 							<input name="threshold" type="number" required min="1" max="100" value="<?php p($policy->threshold ?: 5); ?>">
@@ -103,7 +103,7 @@ $policy = $_['policy'];
 				<label class="rp-check">
 					<input type="checkbox" name="includeCommon" <?php if ($policy->includeCommon) { ?>checked<?php } ?>>
 					<span><?php p($l->t('Include common names and suffixes')); ?>
-						<small><?php p($l->t('May flag legitimate files such as README.txt, .lock and .bin.')); ?></small>
+						<small><?php p($l->t('May flag legitimate files such as README.txt, composer.lock and firmware.bin.')); ?></small>
 					</span>
 				</label>
 				<?php foreach ([

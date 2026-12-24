@@ -18,6 +18,12 @@ final class RulesTest extends TestCase {
 		yield 'compound extension' => ['budget.xlsx.LOCKED', 'extension'];
 		yield 'unicode' => ['report.pdf.已加密', 'extension'];
 		yield 'reviewed addition' => ['report.docx.akira', 'extension'];
+		yield 'Black Basta' => ['report.docx.basta', 'extension'];
+		yield 'Medusa' => ['!!!READ_ME_MEDUSA!!!.txt', 'note'];
+		yield 'Rhysida' => ['draft.odt.rhysida', 'extension'];
+		yield 'unrelated advisory' => ['akira_readme.txt.pdf', null];
+		yield 'ambiguous short note' => ['fn.txt', null];
+		yield 'Akira note' => ['AKIRA_README.TXT', 'note'];
 		yield 'note' => ['your_files_are_locked.txt', 'note'];
 		yield 'dynamic note' => ['Unlock_files_12jkl.html', 'note'];
 		yield 'short id is not a note' => ['Unlock_files_12j.html', null];
@@ -64,6 +70,24 @@ final class RulesTest extends TestCase {
 		$counts = (new Rules(new Policy()))->counts();
 		self::assertGreaterThan(300, $counts['extension']);
 		self::assertGreaterThan(200, $counts['note']);
+	}
+
+	public function testAllLiteralIndicatorsAreReachableAndListsAreUnique(): void {
+		$rules = new Rules(new Policy(includeCommon: true));
+		foreach (['extensions', 'notes'] as $kind) {
+			$values = [];
+			foreach (['', 'common-'] as $prefix) {
+				$file = __DIR__ . "/../../resources/$prefix$kind.txt";
+				foreach (file($file, FILE_IGNORE_NEW_LINES) as $line) {
+					self::assertNotSame('', trim($line), $file);
+					$values[] = mb_strtolower($line);
+					if (!str_starts_with($line, '^') && !str_ends_with($line, '$')) {
+						self::assertNotNull($rules->match($line), $line);
+					}
+				}
+			}
+			self::assertSame(array_unique($values), $values);
+		}
 	}
 
 	public static function invalidSettings(): iterable {

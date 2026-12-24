@@ -107,9 +107,9 @@
 				if (!match) {
 					message(result, t(app, 'No rule matched this name.'), 'clear')
 				} else if (draft.mode === 'block') {
-					message(result, t(app, 'Would block. Matched {rule}', { rule: match.rule }), 'match')
+					message(result, t(app, 'The “{rule}” rule would block this file.', { rule: match.rule }), 'match')
 				} else {
-					message(result, t(app, 'Would log and allow. Matched {rule}', { rule: match.rule }), 'match')
+					message(result, t(app, 'The “{rule}” rule would log this match and allow the file.', { rule: match.rule }), 'match')
 				}
 			} catch (error) {
 				if (current === previewId) message(result, error.message, 'error')

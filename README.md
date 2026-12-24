@@ -14,7 +14,7 @@ account and alert administrators. Files stay readable.
 [Configure protection](https://nebulas-software.com/en/docs/nextcloud-ransomware-protection/#configure) ·
 [Respond to a sync pause](https://nebulas-software.com/en/docs/nextcloud-ransomware-protection/#respond)
 
-![Preview of the Nextcloud administrator settings with a sample ransomware rule match](docs/admin-settings.png)
+![Nextcloud settings showing 22 allowed names, two ambiguous paths per user in 30 minutes and a 50-file limit per activity](docs/admin-settings.png)
 
 ## What the app checks
 
@@ -121,6 +121,12 @@ python3 scripts/package.py
 tar -xzf build/ransomware_protection-2.1.0-unsigned.tar.gz -C /path/to/nextcloud/apps
 php /path/to/nextcloud/occ app:enable ransomware_protection
 ```
+
+After an upgrade, check the web interface as well as `occ`. If PHP-FPM has
+`opcache.validate_timestamps=0`, refresh the app’s cached PHP files on each web
+server using your deployment procedure. With the default settings, use
+**Test a file name** to confirm that `composer.lock` is allowed and
+`report.docx.akira` would be blocked. Verify both with a disposable WebDAV account.
 
 ### Development checks
 

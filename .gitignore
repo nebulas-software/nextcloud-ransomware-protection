@@ -1,0 +1,12 @@
+/.phpunit.cache/
+/build/
+/vendor/
+/node_modules/
+/appinfo/signature.json
+*.key
+*.pem
+*.csr
+*.crt
+*.phar
+.env*
+.idea/

@@ -1,0 +1,16 @@
+desk.jpg
+fn.txt
+info.html
+info.txt
+instructions.html
+more.html
+motd.txt
+read.txt
+read_it.txt
+read_me.txt
+readme.html
+readme.txt
+recover.txt
+start.txt
+w.jpg
+wallpaper.jpg

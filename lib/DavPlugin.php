@@ -24,23 +24,42 @@ final class DavPlugin extends ServerPlugin {
 
 	public function initialize(Server $server): void {
 		$legacy = str_ends_with(rtrim($server->getBaseUri(), '/'), '/webdav');
-		$check = function (string $uri, bool $checkName = true) use ($legacy): void {
-			$path = FilesPath::relative($uri, $legacy);
-			if ($path !== null && ($message = $this->guard->denial($checkName ? $path : null)) !== null) {
+		$relative = static fn (string $uri) => FilesPath::relative($uri, $legacy);
+		$check = function (?string $destination, array $targets = []): void {
+			$message = $this->guard->denial($destination, $targets);
+			if ($message !== null) {
 				throw new Forbidden($message);
 			}
 		};
-		$write = static fn (string $uri) => $check($uri);
-		$transfer = static fn (string $source, string $destination) => $check($destination);
+		$write = static function (string $uri, ?string $movedFrom = null) use ($relative, $check): void {
+			$destination = $relative($uri);
+			$targets = $destination === null ? [] : ['overwrite' => $destination];
+			if ($movedFrom !== null && ($source = $relative($movedFrom)) !== null) {
+				$targets['rename'] = $source;
+			}
+			if ($targets) {
+				$check($destination, $targets);
+			}
+		};
 
-		$server->on('beforeCreateFile', $write, 5);
-		$server->on('beforeWriteContent', $write, 5);
-		// Run before the DAV chunk assembler can complete a move.
-		$server->on('beforeMove', $transfer, 5);
-		$server->on('beforeCopy', $transfer, 5);
-		$server->on('beforeUnbind', static fn (string $uri) => $check($uri, false), 5);
-		if ($server->httpRequest->getMethod() === 'MKCOL') {
-			$server->on('beforeBind', static fn (string $uri) => $check($uri, false), 5);
+		$server->on('beforeCreateFile', static function (string $uri) use ($relative, $check): void {
+			if (($path = $relative($uri)) !== null) {
+				$check($path);
+			}
+		}, 5);
+		$server->on('beforeWriteContent', static fn (string $uri) => $write($uri), 5);
+		// Check before chunk assembly. A source under uploads/ is not a renamed file.
+		$server->on('beforeMove', static fn (string $from, string $to) => $write($to, $from), 5);
+		$server->on('beforeCopy', static fn (string $from, string $to) => $write($to), 5);
+		// Sabre also unbinds the source and/or destination during MOVE and COPY.
+		$method = $server->httpRequest->getMethod();
+		if ($method === 'DELETE' || $method === 'MKCOL') {
+			$event = $method === 'DELETE' ? 'beforeUnbind' : 'beforeBind';
+			$server->on($event, static function (string $uri) use ($relative, $check, $method): void {
+				if (($path = $relative($uri)) !== null) {
+					$check(null, $method === 'DELETE' ? ['delete' => $path] : []);
+				}
+			}, 5);
 		}
 
 		if (!$legacy) {
@@ -58,7 +77,8 @@ final class DavPlugin extends ServerPlugin {
 			if (($parts[1] ?? null) !== 'files' || !isset($parts[2])) {
 				return;
 			}
-			$message = $this->guard->denial($parts[2]);
+			// Bulk uploads emit a provisional node even when this path already exists.
+			$message = $this->guard->denial($parts[2], ['overwrite' => $parts[2]]);
 			if ($message !== null) {
 				throw new HintException($message, $message);
 			}

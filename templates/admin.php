@@ -32,51 +32,55 @@ $policy = $_['policy'];
 			<div class="rp-left">
 				<fieldset>
 					<legend><?php p($l->t('Protection mode')); ?></legend>
-					<p class="rp-sub"><?php p($l->t('Check uploads, copies and moves from signed-in WebDAV clients.')); ?></p>
+					<p class="rp-sub"><?php p($l->t('Check file changes by signed-in WebDAV users.')); ?></p>
 					<div class="rp-modes">
 						<label class="rp-mode">
 							<input type="radio" name="mode" value="block" <?php if ($policy->mode === 'block') { ?>checked<?php } ?>>
 							<strong><?php p($l->t('Block matches')); ?></strong>
-							<span><?php p($l->t('Reject the file before it can replace an existing one.')); ?></span>
+							<span><?php p($l->t('Block suspicious names and pause changes when a limit is reached.')); ?></span>
 						</label>
 						<label class="rp-mode">
 							<input type="radio" name="mode" value="monitor" <?php if ($policy->mode === 'monitor') { ?>checked<?php } ?>>
 							<strong><?php p($l->t('Monitor only')); ?></strong>
-							<span><?php p($l->t('Log matches and allow file changes, even during a pause.')); ?></span>
+							<span><?php p($l->t('Log matches and allow changes, even during an existing pause.')); ?></span>
 						</label>
 					</div>
 				</fieldset>
 
-				<fieldset id="rp-pause" class="rp-group">
-					<legend>
-						<label class="rp-switch">
-							<?php p($l->t('Automatic pause')); ?>
-							<input type="checkbox" name="autoPause" role="switch" <?php if ($policy->threshold > 0) { ?>checked<?php } ?>>
-						</label>
-					</legend>
-					<p class="rp-sub"><?php p($l->t('After repeated matches, pause writes and deletions for the affected account. The user can still read files.')); ?></p>
-					<div class="rp-numbers">
-						<label><?php p($l->t('Distinct files')); ?>
-							<input name="threshold" type="number" required min="1" max="100" value="<?php p($policy->threshold ?: 5); ?>">
-						</label>
-						<label><?php p($l->t('Within')); ?>
-							<span><input name="windowMinutes" type="number" required min="1" max="1440" value="<?php p($policy->windowMinutes); ?>"><span><?php p($l->t('min')); ?></span></span>
-						</label>
-						<label><?php p($l->t('Pause for')); ?>
-							<span><input name="holdMinutes" type="number" required min="1" max="1440" value="<?php p($policy->holdMinutes); ?>"><span><?php p($l->t('min')); ?></span></span>
-						</label>
+				<fieldset class="rp-group">
+					<legend><?php p($l->t('File activity per user')); ?></legend>
+					<p class="rp-sub"><?php p($l->t('Count distinct files in each rolling window, regardless of name or extension. Set a file count to 0 to turn off that check.')); ?></p>
+					<div class="rp-limits">
+						<span><?php p($l->t('Activity')); ?></span>
+						<span id="rp-files"><?php p($l->t('Files')); ?></span>
+						<span id="rp-minutes"><?php p($l->t('Minutes')); ?></span>
+						<?php foreach ([
+							'overwrite' => $l->t('Overwrites'),
+							'delete' => $l->t('Deletions'),
+							'rename' => $l->t('Renames and moves'),
+						] as $operation => $label): ?>
+							<span id="rp-<?php p($operation); ?>" data-operation="<?php p($operation); ?>"><?php p($label); ?></span>
+							<input name="<?php p($operation); ?>Threshold" type="number" required min="0" max="<?php p($policy::MAX_ACTIVITY_THRESHOLD); ?>"
+								   aria-labelledby="rp-<?php p($operation); ?> rp-files" value="<?php p($policy->activity[$operation]['threshold']); ?>">
+							<input name="<?php p($operation); ?>Window" type="number" required min="1" max="1440"
+								   aria-labelledby="rp-<?php p($operation); ?> rp-minutes" value="<?php p($policy->activity[$operation]['windowMinutes']); ?>">
+						<?php endforeach; ?>
 					</div>
 				</fieldset>
 
 				<fieldset id="rp-alerts" class="rp-group">
-					<legend><?php p($l->t('Notifications')); ?></legend>
+					<legend><?php p($l->t('Pause and notifications')); ?></legend>
+					<p class="rp-sub"><?php p($l->t('In block mode, reaching any limit stops that request and pauses further changes for the user. Files stay readable.')); ?></p>
+					<label class="rp-duration"><?php p($l->t('Pause duration in minutes')); ?>
+						<input name="holdMinutes" type="number" required min="1" max="1440" value="<?php p($policy->holdMinutes); ?>">
+					</label>
 					<label class="rp-check">
 						<input type="checkbox" name="notify" <?php if ($policy->notify) { ?>checked<?php } ?>>
 						<span><?php p($l->t('Notify the user on the first block and on a pause')); ?></span>
 					</label>
 					<label class="rp-check">
 						<input type="checkbox" name="notifyAdmins" <?php if ($policy->notifyAdmins) { ?>checked<?php } ?>>
-						<span><?php p($l->t('Notify administrators when an account is paused')); ?></span>
+						<span><?php p($l->t('Notify administrators of pauses and activity limits reached in monitor mode')); ?></span>
 					</label>
 					<p class="rp-sub"><?php p($l->t('Nextcloud alerts omit file names and paths.')); ?></p>
 				</fieldset>
@@ -124,11 +128,29 @@ $policy = $_['policy'];
 						</label>
 					</details>
 				<?php endforeach; ?>
+
+				<fieldset id="rp-pause" class="rp-group">
+					<legend>
+						<label class="rp-switch">
+							<?php p($l->t('Pause for repeated name matches')); ?>
+							<input type="checkbox" name="autoPause" role="switch" <?php if ($policy->threshold > 0) { ?>checked<?php } ?>>
+						</label>
+					</legend>
+					<p class="rp-sub"><?php p($l->t('Turning this off leaves individual name checks and file activity limits in place.')); ?></p>
+					<div class="rp-numbers">
+						<label><?php p($l->t('Distinct paths')); ?>
+							<input name="threshold" type="number" required min="1" max="100" value="<?php p($policy->threshold ?: 5); ?>">
+						</label>
+						<label><?php p($l->t('Within')); ?>
+							<span><input name="windowMinutes" type="number" required min="1" max="1440" value="<?php p($policy->windowMinutes); ?>"><span><?php p($l->t('min')); ?></span></span>
+						</label>
+					</div>
+				</fieldset>
 			</div>
 		</div>
 
 		<footer>
-			<span><?php p($l->t('Checks run locally. File names alone cannot detect every attack. Keep tested backups.')); ?></span>
+			<span><?php p($l->t('Checks run locally. Some attacks may go undetected. Keep tested backups.')); ?></span>
 			<a href="https://github.com/nebulas-software/nextcloud-ransomware-protection#readme" rel="noreferrer noopener" target="_blank"><?php p($l->t('Documentation')); ?> ↗</a>
 		</footer>
 	</form>

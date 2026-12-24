@@ -18,17 +18,24 @@ final readonly class Alerts {
 	public function __construct(private IManager $notifications, private IGroupManager $groups) {
 	}
 
-	public function send(string $uid, Incident $incident, Policy $policy): void {
-		$paused = $incident->until !== 0;
-		if ($policy->notify && ($paused || count($incident->strikes) === 1)) {
-			$this->deliver($uid, $uid, $paused ? 'paused' : 'blocked', ['minutes' => $policy->holdMinutes]);
+	public function send(string $uid, Incident $incident, Policy $policy, string $signal): void {
+		$paused = $policy->mode === 'block' && $incident->until !== 0;
+		$params = ['minutes' => $policy->holdMinutes];
+		if ($signal !== 'filename') {
+			$params += ['operation' => $signal] + $policy->activity[$signal];
 		}
-		if ($paused && $policy->notifyAdmins) {
+		$notifyUser = $policy->notify && ($paused || ($signal === 'filename' && count($incident->strikes) === 1));
+		if ($policy->notifyAdmins && ($paused || $signal !== 'filename')) {
 			foreach ($this->groups->get('admin')?->getUsers() ?? [] as $admin) {
-				if ($admin->getUID() !== $uid || !$policy->notify) {
-					$this->deliver($admin->getUID(), $uid, 'admin', ['uid' => $uid, 'minutes' => $policy->holdMinutes]);
+				$recipient = $admin->getUID();
+				if ($recipient === $uid) {
+					$notifyUser = false;
 				}
+				$this->deliver($recipient, $uid, $paused ? 'admin' : 'monitor', ['uid' => $uid] + $params);
 			}
+		}
+		if ($notifyUser) {
+			$this->deliver($uid, $uid, $paused ? 'paused' : 'blocked', $params);
 		}
 	}
 

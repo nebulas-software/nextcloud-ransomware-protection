@@ -28,10 +28,14 @@ final readonly class IncidentStore {
 		return (int)$until > $now;
 	}
 
-	/** Return the changed window, or null for retries of the same file. */
-	public function record(string $uid, string $path, int $now, Policy $policy): ?Incident {
+	/** @param array<string, list<string>> $changes Existing file identities by operation. */
+	public function record(string $uid, ?string $path, int $now, Policy $policy, array $changes): Incident {
 		$account = hash('sha256', $uid);
-		// Parallel DAV requests must not overwrite another request's strike or extend a hold.
+		$match = $path === null ? null : $uid . "\0" . $path;
+		foreach ($changes as $operation => $files) {
+			$changes[$operation] = array_map(static fn (string $id): string => $uid . "\0" . $id, $files);
+		}
+		// A competing DAV request may have added a file or already started a pause.
 		for ($attempt = 0; $attempt < 8; ++$attempt) {
 			$qb = $this->db->getQueryBuilder();
 			$result = $qb->select('strikes', 'hold_until', 'expires_at', 'revision')->from(self::TABLE)
@@ -40,23 +44,41 @@ final readonly class IncidentStore {
 			$row = $result->fetchAssociative();
 			$result->closeCursor();
 			$current = $row && (int)$row['expires_at'] > $now
-				? new Incident(json_decode($row['strikes'], true, flags: JSON_THROW_ON_ERROR), (int)$row['hold_until'])
+				? Incident::restore($row['strikes'], (int)$row['hold_until'])
 				: new Incident();
-			$next = $current->observe($uid . "\0" . $path, $now, $policy);
+			$next = $current->observe($match, $now, $policy, $changes);
 			if ($current === $next) {
-				return null;
+				return $current;
 			}
 
-			$expires = $next->until ?: $now + 60 * $policy->windowMinutes;
-			try {
-				$this->db->setValues(self::TABLE, ['account' => $account],
-					$this->values($next, $expires), ['revision' => $row['revision'] ?? 'absent']);
+			$values = $this->values($next, $next->expiresAt($policy));
+			if ($this->save($account, $row['revision'] ?? null, $values)) {
 				return $next;
-			} catch (PreConditionNotMetException) {
-				continue;
 			}
 		}
 		throw new RuntimeException('Concurrent incident updates did not settle.');
+	}
+
+	private function save(string $account, ?string $revision, array $values): bool {
+		if ($revision === null) {
+			try {
+				$this->db->setValues(self::TABLE, ['account' => $account], $values, ['revision' => 'absent']);
+				return true;
+			} catch (PreConditionNotMetException) {
+				return false;
+			}
+		}
+
+		// Avoid a failed INSERT on every update of an active window.
+		$qb = $this->db->getQueryBuilder();
+		$qb->update(self::TABLE)
+			->where($qb->expr()->eq('account', $qb->createNamedParameter($account)))
+			->andWhere($qb->expr()->eq('revision', $qb->createNamedParameter($revision)));
+		foreach ($values as $key => $value) {
+			$type = is_int($value) ? IQueryBuilder::PARAM_INT : IQueryBuilder::PARAM_STR;
+			$qb->set($key, $qb->createNamedParameter($value, $type));
+		}
+		return $qb->executeStatement() === 1;
 	}
 
 	public function setHold(string $uid, int $until): void {
@@ -74,7 +96,7 @@ final readonly class IncidentStore {
 	private function values(Incident $incident, int $expires): array {
 		return [
 			'revision' => bin2hex(random_bytes(16)),
-			'strikes' => json_encode($incident->strikes, JSON_THROW_ON_ERROR),
+			'strikes' => $incident->encode(),
 			'hold_until' => $incident->until,
 			'expires_at' => $expires,
 		];

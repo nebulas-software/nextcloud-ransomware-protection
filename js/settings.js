@@ -171,7 +171,8 @@
 			}
 		})
 
-		form.addEventListener('reset', () => queueMicrotask(clearResult))
+		// The browser restores the original form values after dispatching reset.
+		form.addEventListener('reset', () => requestAnimationFrame(clearResult))
 		form.addEventListener('input', clearResult)
 		fields.filename.addEventListener('keydown', event => {
 			if (event.key === 'Enter') {

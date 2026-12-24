@@ -1,17 +1,22 @@
 """Exercise a disposable Nextcloud server with real DAV requests and SQLite."""
 import base64
 import hashlib
+import html
 import http.client
+import http.cookiejar
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import socket
 import subprocess
 import tempfile
 import time
-from urllib.parse import quote
+from urllib.error import HTTPError
+from urllib.parse import quote, urlencode
+from urllib.request import build_opener, HTTPCookieProcessor, Request
 
 VERSION = "35.0.4"
 SHA256 = "512ba61a58aa033d42c1fe672637c26c3826b78684e18260f1447a55d3d1d5ec"
@@ -93,6 +98,74 @@ def test_chunks():
     request("DELETE", upload, 204)
 
 
+def test_notifications():
+    notices = json.loads(request("GET", "/ocs/v2.php/apps/notifications/api/v2/notifications?format=json",
+                                 200, **{"OCS-APIRequest": "true"}))["ocs"]["data"]
+    ours = [notice for notice in notices if notice["app"] == APP]
+    assert any("paused" in notice["subject"] for notice in ours), "Missing pause notification"
+    assert "before.locked" not in json.dumps(ours)
+
+
+def session(user, page):
+    client = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    base = f"http://127.0.0.1:{PORT}/index.php"
+    login = client.open(base + "/login").read().decode()
+    form = urlencode({"user": user, "password": PASSWORD, "requesttoken": attr(login, "requesttoken")})
+    client.open(base + "/login", data=form.encode()).close()
+    body = client.open(base + page).read().decode()
+    return client, body
+
+
+def attr(page, name):
+    match = re.search(r'data-' + name + r'="([^"]+)"', page)
+    assert match, f"Missing data-{name} in rendered settings"
+    return html.unescape(match[1])
+
+
+def post(client, url, payload, token, expected=200):
+    req = Request(f"http://127.0.0.1:{PORT}" + url, data=json.dumps(payload).encode(),
+                  headers={"Content-Type": "application/json", "Accept": "application/json",
+                           "requesttoken": token, "X-Requested-With": "XMLHttpRequest"})
+    try:
+        response = client.open(req)
+    except HTTPError as error:
+        response = error
+    body = response.read()
+    assert response.code == expected, (url, expected, response.code, body[:160])
+    return json.loads(body) if expected == 200 else None
+
+
+def test_settings():
+    client, page = session("admin", "/settings/admin/" + APP)
+    assert "Nebulas Software" in page and ".legacy" in page
+    token, revision = attr(page, "requesttoken"), attr(page, "revision")
+    save, preview = attr(page, "save-url"), attr(page, "preview-url")
+    other, personal = session("other", "/settings/user/security")
+    assert "Ransomware protection" in personal and "data-save-url" not in personal
+    policy = {"mode": "monitor", "extensions": [".studio"], "threshold": 2, "notify": True,
+              "notifyAdmins": True, "windowMinutes": 30, "holdMinutes": 15, "notes": [],
+              "excludedExtensions": [".locked"], "excludedNotes": [], "includeCommon": False}
+    changes = {"policy": policy, "revision": revision}
+    post(other, save, changes, attr(personal, "requesttoken"), 403)
+    post(other, preview, {"policy": policy, "filename": "test.txt"}, attr(personal, "requesttoken"), 403)
+    post(client, save, changes, "", 412)
+    post(client, save, {**changes, "policy": {**policy, "threshold": -1}}, token, 422)
+    post(client, preview, {"policy": policy, "filename": "/dir/name.txt"}, token, 422)
+    result = post(client, preview, {"policy": policy, "filename": "example.STUDIO"}, token)
+    assert result["match"] == {"kind": "extension", "rule": ".studio"}
+    request("PUT", FILES + "preview.studio", 201, b"safe")
+    saved = post(client, save, changes, token)
+    request("PUT", FILES + "monitor.akira", 201, b"safe")
+    post(client, save, changes, token, 409)
+    policy["mode"] = "block"
+    changes["revision"] = saved["revision"]
+    post(client, save, changes, token)
+    request("PUT", FILES + "approved.locked", 201, b"safe")
+    request("PUT", FILES + "blocked.studio", 403, b"test")
+    request("PUT", FILES + "note.akira", 403, b"test")
+    request("PUT", FILES + "paused.txt", 403, b"test")
+
+
 def install():
     archive = Path("nextcloud.tar.bz2")
     subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", str(archive),
@@ -127,7 +200,7 @@ def run():
                 break
             except ConnectionRefusedError:
                 time.sleep(0.1)
-        for test in (test_files, test_bulk, test_chunks):
+        for test in (test_files, test_bulk, test_chunks, test_notifications, test_settings):
             test()
             print(test.__name__, "OK", flush=True)
     except Exception:

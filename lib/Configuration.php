@@ -32,6 +32,10 @@ final class Configuration {
 		$this->skipped = 0;
 	}
 
+	public function revision(): string {
+		return hash('sha256', json_encode($this->get(), JSON_THROW_ON_ERROR));
+	}
+
 	public function skippedLegacyRules(): int {
 		$this->get();
 		return $this->skipped;

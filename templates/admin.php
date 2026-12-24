@@ -1,0 +1,135 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Nebulas Software
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+/** @var \OCA\RansomwareProtection\Policy $policy */
+$policy = $_['policy'];
+?>
+<section id="rp-settings" aria-labelledby="rp-title">
+	<form id="rp-form" method="post" data-revision="<?php p($_['revision']); ?>"
+		  data-save-url="<?php p($_['saveUrl']); ?>" data-preview-url="<?php p($_['previewUrl']); ?>">
+		<header class="rp-top">
+			<div class="rp-brand">
+				<div class="rp-symbol" aria-hidden="true"></div>
+				<div>
+					<h2 id="rp-title"><?php p($l->t('Ransomware protection')); ?></h2>
+					<a href="https://nebulas-software.com/" rel="noreferrer noopener" target="_blank">Nebulas Software ↗</a>
+				</div>
+			</div>
+			<div class="rp-actions">
+				<span id="rp-save-status" role="status"></span>
+				<button type="reset" id="rp-discard" hidden><?php p($l->t('Discard')); ?></button>
+				<button type="submit" id="rp-save" class="primary" disabled><?php p($l->t('Save changes')); ?></button>
+			</div>
+		</header>
+		<?php if ($_['skipped']): ?>
+			<p class="rp-warning" role="alert"><?php p($l->t('Review the original app settings before saving. %s older entries could not be imported.', [$_['skipped']])); ?></p>
+		<?php endif; ?>
+		<div class="rp-columns">
+			<div class="rp-left">
+				<fieldset>
+					<legend><?php p($l->t('Protection mode')); ?></legend>
+					<p class="rp-sub"><?php p($l->t('Check names on signed-in WebDAV uploads, copies and moves.')); ?></p>
+					<div class="rp-modes">
+						<label class="rp-mode">
+							<input type="radio" name="mode" value="block" <?php if ($policy->mode === 'block') { ?>checked<?php } ?>>
+							<strong><?php p($l->t('Block matches')); ?></strong>
+							<span><?php p($l->t('Reject the file before it can replace an existing one.')); ?></span>
+						</label>
+						<label class="rp-mode">
+							<input type="radio" name="mode" value="monitor" <?php if ($policy->mode === 'monitor') { ?>checked<?php } ?>>
+							<strong><?php p($l->t('Monitor only')); ?></strong>
+							<span><?php p($l->t('Log matches and allow file changes, even during a pause.')); ?></span>
+						</label>
+					</div>
+				</fieldset>
+
+				<fieldset id="rp-pause" class="rp-group">
+					<legend>
+						<label class="rp-switch">
+							<?php p($l->t('Automatic pause')); ?>
+							<input type="checkbox" name="autoPause" role="switch" <?php if ($policy->threshold > 0) { ?>checked<?php } ?>>
+						</label>
+					</legend>
+					<p class="rp-sub"><?php p($l->t('Pause one account’s WebDAV writes and deletions after repeated matches. Reads stay available.')); ?></p>
+					<div class="rp-numbers">
+						<label><?php p($l->t('Distinct files')); ?>
+							<input name="threshold" type="number" required min="1" max="100" value="<?php p($policy->threshold ?: 5); ?>">
+						</label>
+						<label><?php p($l->t('Within')); ?>
+							<span><input name="windowMinutes" type="number" required min="1" max="1440" value="<?php p($policy->windowMinutes); ?>"><span><?php p($l->t('min')); ?></span></span>
+						</label>
+						<label><?php p($l->t('Pause for')); ?>
+							<span><input name="holdMinutes" type="number" required min="1" max="1440" value="<?php p($policy->holdMinutes); ?>"><span><?php p($l->t('min')); ?></span></span>
+						</label>
+					</div>
+				</fieldset>
+
+				<fieldset id="rp-alerts" class="rp-group">
+					<legend><?php p($l->t('Notifications')); ?></legend>
+					<label class="rp-check">
+						<input type="checkbox" name="notify" <?php if ($policy->notify) { ?>checked<?php } ?>>
+						<span><?php p($l->t('Notify the user on the first block and on a pause')); ?></span>
+					</label>
+					<label class="rp-check">
+						<input type="checkbox" name="notifyAdmins" <?php if ($policy->notifyAdmins) { ?>checked<?php } ?>>
+						<span><?php p($l->t('Notify administrators when an account is paused')); ?></span>
+					</label>
+					<p class="rp-sub"><?php p($l->t('Nextcloud alerts omit file names and paths.')); ?></p>
+				</fieldset>
+			</div>
+
+			<div class="rp-right">
+				<div class="rp-preview">
+					<h3><label for="rp-name"><?php p($l->t('Test a file name')); ?></label></h3>
+					<p class="rp-sub"><?php p($l->t('Try your rules before saving. No file is uploaded.')); ?></p>
+					<div class="rp-search">
+						<input type="text" id="rp-name" name="filename" maxlength="255" placeholder="invoice.pdf.locked" autocomplete="off" spellcheck="false">
+						<button id="rp-test" type="button"><?php p($l->t('Test')); ?></button>
+					</div>
+					<div class="rp-examples">
+						<?php p($l->t('Try')); ?>
+						<button type="button" data-sample="report.akira">report.akira</button>
+						<button type="button" data-sample="README.txt">README.txt</button>
+					</div>
+					<output id="rp-result" for="rp-name" aria-live="polite" hidden></output>
+				</div>
+
+				<h3><?php p($l->t('File name rules')); ?></h3>
+				<p class="rp-sub" id="rp-counts"><?php p($l->t('%1$s suffix and pattern rules · %2$s note rules', [$_['counts']['extension'], $_['counts']['note']])); ?></p>
+				<label class="rp-check">
+					<input type="checkbox" name="includeCommon" <?php if ($policy->includeCommon) { ?>checked<?php } ?>>
+					<span><?php p($l->t('Include common names and suffixes')); ?>
+						<small><?php p($l->t('May flag legitimate files such as README.txt, .lock and .bin.')); ?></small>
+					</span>
+				</label>
+				<?php foreach ([
+					['extensions', 'notes', $l->t('Custom rules'), $l->t('Add suffixes and exact note names to the bundled rules.')],
+					['excludedExtensions', 'excludedNotes', $l->t('Exclusions'), $l->t('Remove matching literal rules. Other rules can still apply to the same file.')],
+				] as [$extKey, $noteKey, $title, $help]): ?>
+					<details>
+						<summary>
+							<?php p($title); ?>
+							<span class="rp-quantity"><?php p(count($policy->$extKey) + count($policy->$noteKey)); ?></span>
+						</summary>
+						<p class="rp-sub"><?php p($help); ?> <?php p($l->t('One value per line, case insensitive.')); ?></p>
+						<label><?php p($l->t('File suffixes')); ?>
+							<textarea spellcheck="false" rows="3" name="<?php p($extKey); ?>" placeholder=".example"><?php p(implode("\n", $policy->$extKey)); ?></textarea>
+						</label>
+						<label><?php p($l->t('Ransom note names')); ?>
+							<textarea spellcheck="false" rows="3" name="<?php p($noteKey); ?>" placeholder="example-note.txt"><?php p(implode("\n", $policy->$noteKey)); ?></textarea>
+						</label>
+					</details>
+				<?php endforeach; ?>
+			</div>
+		</div>
+
+		<footer>
+			<span><?php p($l->t('Checks run locally. File names alone cannot detect every attack. Keep tested backups.')); ?></span>
+			<a href="https://github.com/nebulas-software/nextcloud-ransomware-protection#readme" rel="noreferrer noopener" target="_blank"><?php p($l->t('Documentation')); ?> ↗</a>
+		</footer>
+	</form>
+</section>

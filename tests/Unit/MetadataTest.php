@@ -22,7 +22,8 @@ final class MetadataTest extends TestCase {
 		self::assertSame('35', (string)$info->dependencies->nextcloud['min-version']);
 		self::assertSame('35', (string)$info->dependencies->nextcloud['max-version']);
 		self::assertNotNull($info->types->dav);
-		foreach (['sabre/plugins/plugin', 'background-jobs/job', 'commands/command'] as $path) {
+		foreach (['sabre/plugins/plugin', 'background-jobs/job', 'commands/command',
+			'settings/admin-section', 'settings/admin', 'settings/personal'] as $path) {
 			$entries = $info->xpath($path);
 			self::assertNotEmpty($entries);
 			foreach ($entries as $class) {

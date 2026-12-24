@@ -37,6 +37,11 @@ File names alone cannot detect all ransomware. This app does not inspect file co
 	<commands>
 		<command>OCA\RansomwareProtection\Command\Block</command>
 	</commands>
+	<settings>
+		<admin>OCA\RansomwareProtection\Settings\Admin</admin>
+		<admin-section>OCA\RansomwareProtection\Settings\Section</admin-section>
+		<personal>OCA\RansomwareProtection\Settings\Personal</personal>
+	</settings>
 	<sabre>
 		<plugins>
 			<plugin>OCA\RansomwareProtection\DavPlugin</plugin>

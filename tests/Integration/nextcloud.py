@@ -303,6 +303,33 @@ def test_deletions():
     assert other_file("GET", "private-folder/sub/b", 200) == b"b"
 
 
+def test_folder_names():
+    clear_activity()
+    other_file("MKCOL", "private-source", 201)
+    other_file("PUT", "private-source/report.txt", 201, b"original")
+    other_file("MOVE", "private-source", 201, destination="private.locky")
+    other_file("COPY", "private.locky", 201, destination="CRAB-DECRYPT.txt", legacy=True)
+    assert other_file("GET", "CRAB-DECRYPT.txt/report.txt", 200) == b"original"
+    other_file("PUT", "private.locky/report.CRAB", 403, b"test")
+    other_file("MOVE", "CRAB-DECRYPT.txt", 201, destination="private.studio")
+    other_file("MKCOL", "private-third", 201)
+    other_file("MOVE", "private-third", 403, destination="private-third-moved")
+    activity_alert("Renames", 3, 6)
+    other_file("COPY", "private.locky", 403, destination="private-paused")
+
+
+def test_folder_replacement():
+    clear_activity()
+    other_file("MKCOL", "private-empty", 201)
+    other_file("MKCOL", "private-target.locky", 201)
+    for i in range(3):
+        other_file("PUT", f"private-target.locky/{i}", 201, b"original")
+    other_file("COPY", "private-empty", 403, destination="private-target.locky")
+    assert other_file("GET", "private-target.locky/0", 200) == b"original"
+    other_file("PUT", "private-after-replacement", 403, b"new")
+    activity_alert("Overwrites", 3, 4)
+
+
 def test_renames():
     clear_activity()
     for i in range(4):
@@ -427,7 +454,8 @@ def run():
     try:
         for test in (test_files, test_bulk, test_chunks, test_notifications, test_settings,
                      test_admin_alert_and_persistence, test_parallel_overwrites, test_overwrites, test_deletions,
-                     test_renames, test_replacements_and_bulk, test_activity_settings, test_localized_manual):
+                     test_folder_names, test_folder_replacement, test_renames, test_replacements_and_bulk,
+                     test_activity_settings, test_localized_manual):
             test()
             print(test.__name__, "OK", flush=True)
     except Exception:

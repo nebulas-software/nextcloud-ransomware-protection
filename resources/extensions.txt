@@ -55,6 +55,7 @@
 .comrade
 .conficker
 .coverton
+.crab
 .crashed
 .crime
 .crinf

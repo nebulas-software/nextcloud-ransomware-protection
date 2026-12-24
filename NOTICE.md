@@ -14,6 +14,7 @@ pattern syntax, separated ambiguous names and added the following indicators.
 | --- | --- | --- |
 | [Akira, AA24-109A](https://www.cisa.gov/news-events/cybersecurity-advisories/aa24-109a) | `.akira`, `.powerranges` | `akira_readme.txt`, `fn.txt` (optional) |
 | [Black Basta, AA24-131A](https://www.cisa.gov/news-events/cybersecurity-advisories/aa24-131a) | `.basta` | `readme.txt` (optional) |
+| [GandCrab v3](https://www.nomoreransom.org/uploads/GANDCRAB%20RANSOMWARE%20DECRYPTION%20TOOL%20%28002%29.pdf), [Nextcloud #36](https://github.com/nextcloud/ransomware_protection/pull/36) | `.crab` | `crab-decrypt.txt` |
 | [Medusa, AA25-071A](https://www.cisa.gov/news-events/cybersecurity-advisories/aa25-071a) | `.medusa` | `!!!read_me_medusa!!!.txt` |
 | [Rhysida, AA23-319A](https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-319a) | `.rhysida` | — |
 

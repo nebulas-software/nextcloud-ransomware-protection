@@ -10,7 +10,7 @@
 - A monitor-only mode, a file name preview, local rule lists, configurable pause timing and administrator notifications.
 - Automatic expiry of incident records and an administrator command to clear a pause.
 - Links to the Nebulas Software manual from administrator and personal settings in English, Italian, French, Spanish and German.
-- Reviewed indicators for Akira, Black Basta, Medusa and Rhysida.
+- Reviewed indicators for Akira, Black Basta, GandCrab, Medusa and Rhysida.
 
 ### Changed
 
@@ -18,3 +18,7 @@
 - Count distinct destinations and pause on the configured match, including the fifth by default. Retries do not extend a pause.
 - Keep reads available during a pause. Users can review their status in personal security settings. Only administrators can clear an active pause.
 - Make ambiguous indicators optional and treat local additions as literals. Review legacy rules before rollout.
+
+### Fixed
+
+- Allow moving and copying folders with names that match file rules. Activity limits and account pauses still apply.

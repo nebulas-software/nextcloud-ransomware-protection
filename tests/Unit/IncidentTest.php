@@ -28,6 +28,62 @@ final class IncidentTest extends TestCase {
 		self::assertSame([], $held->strikes);
 	}
 
+	public function testFirstTwoAmbiguousPathsAreAllowedButStillCountTowardThePause(): void {
+		$policy = new Policy();
+		$first = (new Incident())->observe('a/private.lock', 1, $policy, ambiguous: true);
+		self::assertTrue($first->permits('a/private.lock'));
+		self::assertSame([], $first->alerts);
+		self::assertSame(1801, $first->expiresAt($policy));
+		self::assertStringNotContainsString('private', $first->encode());
+		$restored = Incident::restore($first->encode(), 0);
+		self::assertSame($restored, $restored->observe('a/private.lock', 2, $policy, ambiguous: true));
+		$second = $restored->observe('b/private.lock', 3, $policy, ambiguous: true);
+		self::assertTrue($second->permits('b/private.lock'));
+		self::assertSame([], $second->alerts);
+		$third = $second->observe('c/private.lock', 4, $policy, ambiguous: true);
+		self::assertFalse($third->permits('c/private.lock'));
+		self::assertSame(['filename'], $third->alerts);
+		self::assertCount(1, $third->strikes);
+		self::assertSame($third, $third->observe('c/private.lock', 5, $policy, ambiguous: true));
+		$fourth = $third->observe('note.txt', 6, $policy);
+		self::assertFalse($fourth->permits('note.txt'));
+		self::assertFalse($fourth->held(6));
+		$held = $fourth->observe('d/private.lock', 7, $policy, ambiguous: true);
+		self::assertTrue($held->held(7));
+		self::assertSame(['filename'], $held->alerts);
+		self::assertFalse($held->permits('a/private.lock'));
+	}
+
+	public function testAllowanceExpiresPerPathWithoutAutomaticPauses(): void {
+		$policy = new Policy(threshold: 0, windowMinutes: 1, nameAllowance: 1);
+		$one = (new Incident())->observe('first', 10, $policy, ambiguous: true);
+		$two = $one->observe('second', 69, $policy, ambiguous: true);
+		self::assertFalse($two->permits('second'));
+		$expired = $two->observe('third', 70, $policy, ambiguous: true);
+		self::assertFalse($expired->permits('first'));
+		self::assertTrue($expired->permits('third'));
+		self::assertFalse($expired->held(70));
+		$strict = $expired->observe('third', 71, new Policy(nameAllowance: 0), ambiguous: true);
+		self::assertFalse($strict->permits('third'));
+		self::assertSame(['filename'], $strict->alerts);
+	}
+
+	public function testStricterRulesAndActivityLimitsTakePriorityOverTheAllowance(): void {
+		$policy = new Policy();
+		$first = (new Incident())->observe('a', 10, $policy, ambiguous: true);
+		$strict = $first->observe('a', 11, $policy);
+		self::assertFalse($strict->permits('a'));
+		self::assertSame(['filename'], $strict->alerts);
+		$held = $first->observe('b', 12, $policy, ['overwrite' => array_map('strval', range(1, 50))], ambiguous: true);
+		self::assertTrue($held->held(12));
+		self::assertSame(['overwrite'], $held->alerts);
+		self::assertFalse($held->permits('b'));
+		$immediate = (new Incident())->observe('a', 12, new Policy(threshold: 1), ambiguous: true);
+		self::assertTrue($immediate->held(12));
+		$empty = new Incident();
+		self::assertSame($empty, $empty->observe('a', 12, new Policy(mode: 'monitor'), ambiguous: true));
+	}
+
 	public function testSlidingWindowExpiresAtBoundaryAndDoesNotPersistNames(): void {
 		$policy = new Policy(threshold: 2, windowMinutes: 1, holdMinutes: 5);
 		$first = (new Incident())->observe('private/report.locked', 5, $policy);

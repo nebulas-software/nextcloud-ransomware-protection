@@ -10,11 +10,12 @@
 * Block the request that reaches a limit and pause further changes for the affected account. Files stay readable.
 * Alert administrators in Nextcloud or monitor activity before enforcing limits. Alerts omit file names and paths.
 * Recognize ransomware suffixes and ransom note names. Test a name, add local rules and exclude false positives.
+* Allow exact names such as composer.lock and set a per-user allowance for ambiguous suffixes.
 
 Free and open source under AGPL-3.0-or-later. Based on the original work by Joas Schilling and Nextcloud contributors.
 
 Legitimate batch changes can trigger alerts. Some attacks may go undetected. This app does not inspect file contents, repair damaged files or protect direct server writes. Keep independent, tested backups.]]></description>
-	<version>2.0.0</version>
+	<version>2.1.0</version>
 	<licence>agpl</licence>
 	<author homepage="https://nebulas-software.com/">Nebulas Software</author>
 	<namespace>RansomwareProtection</namespace>

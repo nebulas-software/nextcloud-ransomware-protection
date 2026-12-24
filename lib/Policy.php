@@ -11,7 +11,13 @@ use InvalidArgumentException;
 use TypeError;
 
 final readonly class Policy {
-	public const LISTS = ['extensions', 'notes', 'excludedExtensions', 'excludedNotes'];
+	public const LISTS = ['extensions', 'notes', 'excludedExtensions', 'excludedNotes', 'allowedNames'];
+	public const DEFAULT_ALLOWED_NAMES = [
+		'bun.lock', 'bun.lockb', 'cargo.lock', 'composer.lock', 'flake.lock', 'gemfile.lock',
+		'gradle.lockfile', 'mix.lock', 'package-lock.json', 'packages.lock.json', 'paket.lock',
+		'pdm.lock', 'pipfile.lock', 'pixi.lock', 'pnpm-lock.yaml', 'podfile.lock', 'poetry.lock',
+		'pubspec.lock', 'renv.lock', 'shard.lock', 'uv.lock', 'yarn.lock',
+	];
 	public const ACTIVITY_DEFAULTS = [
 		'overwrite' => ['threshold' => 50, 'windowMinutes' => 5],
 		'delete' => ['threshold' => 50, 'windowMinutes' => 5],
@@ -33,9 +39,12 @@ final readonly class Policy {
 		public array $excludedExtensions = [],
 		public array $excludedNotes = [],
 		public array $activity = self::ACTIVITY_DEFAULTS,
+		public array $allowedNames = self::DEFAULT_ALLOWED_NAMES,
+		public int $nameAllowance = 2,
 	) {
 		if (!in_array($mode, ['block', 'monitor'], true)
 			|| $threshold < 0 || $threshold > 100
+			|| $nameAllowance < 0 || $nameAllowance > 100
 			|| $windowMinutes < 1 || $windowMinutes > 1440
 			|| $holdMinutes < 1 || $holdMinutes > 1440) {
 			throw new InvalidArgumentException('Invalid protection mode or response limits.');
@@ -72,7 +81,14 @@ final readonly class Policy {
 			|| array_intersect($policy->notes, $policy->excludedNotes)) {
 			throw new InvalidArgumentException('A rule cannot be added and excluded at the same time.');
 		}
-		if (strlen(json_encode($policy, JSON_THROW_ON_ERROR)) > 48000) {
+		// Keep the existing size budget for 2.0 policies when adding built-in defaults.
+		$budget = get_object_vars($policy);
+		unset($budget['nameAllowance'], $budget['allowedNames']);
+		$customNames = array_diff($policy->allowedNames, self::DEFAULT_ALLOWED_NAMES);
+		if ($customNames) {
+			$budget['allowedNames'] = array_values($customNames);
+		}
+		if (strlen(json_encode($budget, JSON_THROW_ON_ERROR)) > 48000) {
 			throw new InvalidArgumentException('The combined rule lists are too large.');
 		}
 		return $policy;

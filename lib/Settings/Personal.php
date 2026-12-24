@@ -13,6 +13,7 @@ use OCA\RansomwareProtection\IncidentStore;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IUserSession;
+use OCP\L10N\IFactory;
 use OCP\Settings\ISettings;
 
 final readonly class Personal implements ISettings {
@@ -21,6 +22,7 @@ final readonly class Personal implements ISettings {
 		private IncidentStore $incidents,
 		private IUserSession $session,
 		private ITimeFactory $clock,
+		private IFactory $languages,
 	) {
 	}
 
@@ -29,6 +31,7 @@ final readonly class Personal implements ISettings {
 		$monitor = $this->config->get()->mode === 'monitor';
 		return new TemplateResponse(Application::ID, 'personal', [
 			'monitor' => $monitor,
+			'manualUrl' => Manual::url($this->languages->findLanguage()) . '#respond',
 			'held' => !$monitor && $uid !== null && $this->incidents->held($uid, $this->clock->getTime()),
 		], '');
 	}

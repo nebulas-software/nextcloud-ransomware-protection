@@ -15,4 +15,5 @@ declare(strict_types=1);
 	<?php else: ?>
 		<p><?php p($l->t('WebDAV file changes can be blocked for suspicious names or unusually many overwrites, deletions or renames. If changes are blocked, stop syncing and contact your administrator.')); ?></p>
 	<?php endif; ?>
+	<p><a href="<?php p($_['manualUrl']); ?>" rel="noreferrer noopener" target="_blank"><?php p($l->t('What to do if sync is blocked')); ?> ↗</a></p>
 </section>

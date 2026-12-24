@@ -166,12 +166,14 @@ def post(client, url, payload, token, expected=200):
 def test_settings():
     client, page = session("admin", "/settings/admin/" + APP)
     assert "Nebulas Software" in page and ".legacy" in page
+    assert 'href="https://nebulas-software.com/en/docs/nextcloud-ransomware-protection/#configure"' in page
     for operation in ("overwrite", "delete", "rename"):
         assert f'name="{operation}Threshold"' in page and f'name="{operation}Window"' in page
     token, revision = attr(page, "requesttoken"), attr(page, "revision")
     save, preview = attr(page, "save-url"), attr(page, "preview-url")
     other, personal = session("other", "/settings/user/security")
     assert "Ransomware protection" in personal and "data-save-url" not in personal
+    assert 'href="https://nebulas-software.com/en/docs/nextcloud-ransomware-protection/#respond"' in personal
     draft = policy("monitor")
     changes = {"policy": draft, "revision": revision}
     post(other, save, changes, attr(personal, "requesttoken"), 403)
@@ -412,11 +414,20 @@ def server():
         process.wait(timeout=10)
 
 
+def test_localized_manual():
+    occ("user:setting", "other", "core", "lang", "it")
+    try:
+        _, page = session("other", "/settings/user/security")
+        assert 'href="https://nebulas-software.com/it/documentazione/protezione-ransomware-nextcloud/#respond"' in page
+    finally:
+        occ("user:setting", "other", "core", "lang", "--delete")
+
+
 def run():
     try:
         for test in (test_files, test_bulk, test_chunks, test_notifications, test_settings,
                      test_admin_alert_and_persistence, test_parallel_overwrites, test_overwrites, test_deletions,
-                     test_renames, test_replacements_and_bulk, test_activity_settings):
+                     test_renames, test_replacements_and_bulk, test_activity_settings, test_localized_manual):
             test()
             print(test.__name__, "OK", flush=True)
     except Exception:

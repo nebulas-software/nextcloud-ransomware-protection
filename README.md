@@ -40,7 +40,8 @@ copy, chunk assembly or bulk upload also counts as an overwrite. File name exclu
 have no effect on activity checks.
 
 The app identifies files by Nextcloud file ID, falling back to the path when an ID is
-unavailable. Renaming a folder counts once. When deleting or replacing a folder, the
+unavailable. File name rules skip folder names. Renaming a folder still counts once
+toward the rename limit. When deleting or replacing a folder, the
 app checks up to 250 entries from Nextcloud's recent file index under that folder.
 That count can be incomplete on storage with a partial or outdated index.
 

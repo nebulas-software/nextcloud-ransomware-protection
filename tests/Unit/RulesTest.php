@@ -19,6 +19,10 @@ final class RulesTest extends TestCase {
 		yield 'unicode' => ['report.pdf.已加密', 'extension'];
 		yield 'reviewed addition' => ['report.docx.akira', 'extension'];
 		yield 'Black Basta' => ['report.docx.basta', 'extension'];
+		yield 'GandCrab suffix' => ['budget.xlsx.CrAb', 'extension'];
+		yield 'GandCrab note' => ['CRAB-DECRYPT.txt', 'note'];
+		yield 'GandCrab suffix inside a name' => ['survey.crab.csv', null];
+		yield 'GandCrab note with a prefix' => ['about-CRAB-DECRYPT.txt', null];
 		yield 'Medusa' => ['!!!READ_ME_MEDUSA!!!.txt', 'note'];
 		yield 'Rhysida' => ['draft.odt.rhysida', 'extension'];
 		yield 'unrelated advisory' => ['akira_readme.txt.pdf', null];

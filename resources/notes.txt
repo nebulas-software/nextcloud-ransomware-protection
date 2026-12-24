@@ -51,6 +51,7 @@ check-it-help-files.html
 chip_files.txt
 comment débloquer mes fichiers.txt
 como descriptografar os seus arquivos.txt
+crab-decrypt.txt
 createsreadthisfileimportant.txt
 crjoker.html
 cryptinfo.txt

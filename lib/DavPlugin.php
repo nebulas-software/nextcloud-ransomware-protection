@@ -11,6 +11,7 @@ use OCP\EventDispatcher\IEventDispatcher;
 use OCP\Files\Events\Node\BeforeNodeWrittenEvent;
 use OCP\HintException;
 use Sabre\DAV\Exception\Forbidden;
+use Sabre\DAV\ICollection;
 use Sabre\DAV\Server;
 use Sabre\DAV\ServerPlugin;
 use Sabre\HTTP\RequestInterface;
@@ -31,14 +32,19 @@ final class DavPlugin extends ServerPlugin {
 				throw new Forbidden($message);
 			}
 		};
-		$write = static function (string $uri, ?string $movedFrom = null) use ($relative, $check): void {
+		$write = static function (string $uri, ?string $from = null, bool $move = false) use ($relative, $check, $server): void {
 			$destination = $relative($uri);
 			$targets = $destination === null ? [] : ['overwrite' => $destination];
-			if ($movedFrom !== null && ($source = $relative($movedFrom)) !== null) {
-				$targets['rename'] = $source;
+			$isFolder = false;
+			if ($from !== null && ($source = $relative($from)) !== null) {
+				if ($move) {
+					$targets['rename'] = $source;
+				}
+				$isFolder = $destination !== null && $server->tree->getNodeForPath($from) instanceof ICollection;
 			}
 			if ($targets) {
-				$check($destination, $targets);
+				// Folder transfers still count toward activity limits and respect active pauses.
+				$check($isFolder ? null : $destination, $targets);
 			}
 		};
 
@@ -49,8 +55,8 @@ final class DavPlugin extends ServerPlugin {
 		}, 5);
 		$server->on('beforeWriteContent', static fn (string $uri) => $write($uri), 5);
 		// Check before chunk assembly. A source under uploads/ is not a renamed file.
-		$server->on('beforeMove', static fn (string $from, string $to) => $write($to, $from), 5);
-		$server->on('beforeCopy', static fn (string $from, string $to) => $write($to), 5);
+		$server->on('beforeMove', static fn (string $from, string $to) => $write($to, $from, move: true), 5);
+		$server->on('beforeCopy', static fn (string $from, string $to) => $write($to, $from), 5);
 		// Sabre also unbinds the source and/or destination during MOVE and COPY.
 		$method = $server->httpRequest->getMethod();
 		if ($method === 'DELETE' || $method === 'MKCOL') {

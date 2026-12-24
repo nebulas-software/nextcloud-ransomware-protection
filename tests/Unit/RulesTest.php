@@ -53,10 +53,62 @@ final class RulesTest extends TestCase {
 	public function testAmbiguousRulesAreOptionalAndExclusionsTakePriority(): void {
 		$rules = new Rules(new Policy(includeCommon: true, excludedExtensions: ['.LOCKED'], excludedNotes: ['info.txt']));
 		self::assertSame('note', $rules->match('readME.txt')['kind']);
-		self::assertSame('.lock', $rules->match('yarn.lock')['rule']);
+		self::assertSame('.lock', $rules->match('backup.lock')['rule']);
 		self::assertNull($rules->match('picture.locked'));
 		self::assertNull($rules->match('INFO.txt'));
 		self::assertNotNull($rules->match('picture.locky'));
+	}
+
+	public function testKnownLockfilesAreAllowedEvenWithOptionalOrImportedSuffixes(): void {
+		foreach ([new Policy(includeCommon: true), Policy::fromArray(['extensions' => ['.LOCK']])] as $policy) {
+			$rules = new Rules($policy);
+			foreach (['Composer.LOCK', 'yarn.lock', 'Cargo.lock', 'Gemfile.lock', 'poetry.lock', 'uv.lock', 'Podfile.lock', 'Pipfile.lock', 'bun.lock'] as $name) {
+				self::assertNull($rules->match($name), $name);
+			}
+			self::assertSame('.lock', $rules->match('invoice-composer.lock')['rule']);
+			self::assertSame('.crab', $rules->match('composer.lock.CRAB')['rule']);
+		}
+	}
+
+	public function testAllowedNamesAreEditableExactNames(): void {
+		$policy = Policy::fromArray(['allowedNames' => [' Build.lock ', 'BUILD.LOCK'], 'extensions' => ['.lock']]);
+		self::assertSame(['build.lock'], $policy->allowedNames);
+		$rules = new Rules($policy);
+		self::assertNull($rules->match('Build.LOCK'));
+		self::assertSame('.lock', $rules->match('composer.lock')['rule']);
+		self::assertSame('.lock', $rules->match('copy-build.lock')['rule']);
+	}
+
+	public function testUpgradingAFullOlderPolicyPreservesTheCustomRules(): void {
+		$old = get_object_vars(new Policy());
+		unset($old['allowedNames'], $old['nameAllowance']);
+		for ($i = 1; strlen(json_encode($old, JSON_THROW_ON_ERROR)) + 258 <= 48000; ++$i) {
+			$old['notes'][] = str_pad((string)$i, 255, 'x');
+		}
+		$upgraded = Policy::fromArray($old);
+		self::assertSame($old['notes'], $upgraded->notes);
+		self::assertContains('composer.lock', $upgraded->allowedNames);
+		self::assertSame(2, $upgraded->nameAllowance);
+		self::assertEquals($upgraded, Policy::fromArray(get_object_vars($upgraded)));
+		$this->expectException(InvalidArgumentException::class);
+		Policy::fromArray($old + ['allowedNames' => [str_repeat('a', 255), str_repeat('b', 255)]]);
+	}
+
+	public function testOnlyEnabledAmbiguousSuffixesGetAnAllowance(): void {
+		self::assertNull((new Rules(new Policy()))->match('project.lock'));
+		foreach ([new Policy(includeCommon: true), Policy::fromArray(['extensions' => ['.lock']])] as $policy) {
+			$rules = new Rules($policy);
+			self::assertTrue($rules->match('project.LOCK')['ambiguous']);
+			foreach (['report.locky', 'report.CRAB', 'CRAB-DECRYPT.txt', 'install_flash_player.exe.lock'] as $name) {
+				$match = $rules->match($name);
+				self::assertNotNull($match);
+				self::assertFalse($match['ambiguous'] ?? false, $name);
+			}
+		}
+		$rules = new Rules(new Policy(includeCommon: true, extensions: ['.studio'], notes: ['notice.lock']));
+		self::assertSame('note', $rules->match('notice.lock')['kind']);
+		self::assertFalse($rules->match('README.txt')['ambiguous'] ?? false);
+		self::assertFalse($rules->match('custom.studio')['ambiguous'] ?? false);
 	}
 
 	public function testLocalRulesAreLiteralAndNormalized(): void {
@@ -99,6 +151,9 @@ final class RulesTest extends TestCase {
 		yield 'bad boolean' => [['notify' => 'no']];
 		yield 'invalid threshold' => [['threshold' => -1]];
 		yield 'max threshold' => [['threshold' => 101]];
+		yield 'negative allowance' => [['nameAllowance' => -1]];
+		yield 'excessive allowance' => [['nameAllowance' => 101]];
+		yield 'allowance as text' => [['nameAllowance' => '2']];
 		yield 'zero window' => [['windowMinutes' => 0]];
 		yield 'excessive hold' => [['holdMinutes' => 1441]];
 		yield 'number as text' => [['holdMinutes' => '1']];
@@ -108,6 +163,8 @@ final class RulesTest extends TestCase {
 		yield 'wildcard' => [['extensions' => ['.*']]];
 		yield 'regex' => [['extensions' => ['^.*$']]];
 		yield 'path' => [['notes' => ['files/notice.txt']]];
+		yield 'allowed path' => [['allowedNames' => ['src/composer.lock']]];
+		yield 'allowed wildcard' => [['allowedNames' => ['*.lock']]];
 		yield 'backslash' => [['notes' => ['C:\\notice.txt']]];
 		yield 'control character' => [['notes' => ["report\n.txt"]]];
 		yield 'overlong name' => [['notes' => [str_repeat('x', 256)]]];

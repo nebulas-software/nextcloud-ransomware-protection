@@ -12,28 +12,31 @@ final readonly class Incident {
 	 * @param array<string, int> $strikes Suspicious paths and their first observation times.
 	 * @param array<string, array> $activity Rolling windows of file fingerprints by operation.
 	 * @param list<string> $alerts New signals for this request only. Never replayed from storage.
+	 * @param array<string, int> $permitted Hashes of ambiguous paths allowed within the name window.
 	 */
 	public function __construct(
 		public array $strikes = [],
 		public int $until = 0,
 		public array $activity = [],
 		public array $alerts = [],
+		private array $permitted = [],
 	) {
 	}
 
 	public static function restore(string $payload, int $until): self {
 		$data = json_decode($payload, true, flags: JSON_THROW_ON_ERROR);
-		// 2.0 stored a flat map of filename strikes.
-		return new self($data['strikes'] ?? $data, $until, $data['activity'] ?? []);
+		// Older rows may contain only a flat map of filename strikes.
+		return new self($data['strikes'] ?? $data, $until, $data['activity'] ?? [], permitted: $data['permitted'] ?? []);
 	}
 
 	public function encode(): string {
-		return json_encode(['strikes' => $this->strikes, 'activity' => $this->activity],
+		return json_encode(['strikes' => $this->strikes, 'activity' => $this->activity, 'permitted' => $this->permitted],
 			JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
 	}
 
 	public function expiresAt(Policy $policy): int {
-		$expires = $this->strikes ? max($this->strikes) + 60 * $policy->windowMinutes : 0;
+		$matches = $this->strikes + $this->permitted;
+		$expires = $matches ? max($matches) + 60 * $policy->windowMinutes : 0;
 		foreach ($this->activity as $window) {
 			$expires = max($expires, $window['expires']);
 		}
@@ -44,25 +47,39 @@ final readonly class Incident {
 		return $this->until > $now;
 	}
 
+	public function permits(string $path): bool {
+		return isset($this->permitted[hash('sha256', $path)]);
+	}
+
 	/**
-	 * @param ?string $path Only supplied for a filename rule match.
+	 * @param ?string $path Account-scoped path of a filename rule match.
 	 * @param array<string, list<string>> $changes Account-scoped file identities per operation.
 	 */
-	public function observe(?string $path, int $now, Policy $policy, array $changes = []): self {
+	public function observe(?string $path, int $now, Policy $policy, array $changes = [], bool $ambiguous = false): self {
 		$blocking = $policy->mode === 'block';
 		if ($blocking && $this->held($now)) {
 			return $this;
 		}
 		$alerts = [];
 		$start = $now - $policy->windowMinutes * 60;
-		$recent = array_filter($this->strikes, static fn (int $time): bool => $time > $start);
-		if ($blocking && $path !== null && ($policy->threshold > 0 || !$recent)) {
+		$inWindow = static fn (int $time): bool => $time > $start;
+		$recent = array_filter($this->strikes, $inWindow);
+		$permitted = array_slice(array_filter($this->permitted, $inWindow), 0, $policy->nameAllowance, true);
+		if ($blocking && $path !== null) {
 			$digest = hash('sha256', $path);
-			if (!isset($recent[$digest])) {
-				$recent[$digest] = $now;
-				$alerts[] = 'filename';
-				if ($policy->threshold > 0 && count($recent) >= $policy->threshold) {
-					return new self(until: $now + $policy->holdMinutes * 60, alerts: $alerts);
+			if (!$ambiguous) {
+				unset($permitted[$digest]);
+			}
+			if (!isset($recent[$digest]) && !isset($permitted[$digest])) {
+				if ($ambiguous && count($permitted) < $policy->nameAllowance) {
+					$permitted[$digest] = $now;
+				} elseif ($policy->threshold > 0 || !$recent) {
+					$recent[$digest] = $now;
+					$alerts[] = 'filename';
+				}
+				// An allowed path still counts toward the existing account pause.
+				if ($policy->threshold > 0 && count($recent) + count($permitted) >= $policy->threshold) {
+					return new self(until: $now + $policy->holdMinutes * 60, alerts: ['filename']);
 				}
 			}
 		}
@@ -83,10 +100,10 @@ final readonly class Incident {
 			$activity[$operation] = $window;
 		}
 
-		if ($this->strikes === $recent && $this->activity === $activity) {
+		if ($this->strikes === $recent && $this->permitted === $permitted && $this->activity === $activity) {
 			return $this;
 		}
-		return new self($recent, $this->held($now) ? $this->until : 0, $activity, $alerts);
+		return new self($recent, $this->held($now) ? $this->until : 0, $activity, $alerts, $permitted);
 	}
 
 	/** @param list<string> $changes */

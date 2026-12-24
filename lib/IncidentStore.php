@@ -29,9 +29,8 @@ final readonly class IncidentStore {
 	}
 
 	/** @param array<string, list<string>> $changes Existing file identities by operation. */
-	public function record(string $uid, ?string $path, int $now, Policy $policy, array $changes): Incident {
+	public function record(string $uid, ?string $scopedPath, int $now, Policy $policy, array $changes, bool $ambiguous = false): Incident {
 		$account = hash('sha256', $uid);
-		$match = $path === null ? null : $uid . "\0" . $path;
 		foreach ($changes as $operation => $files) {
 			$changes[$operation] = array_map(static fn (string $id): string => $uid . "\0" . $id, $files);
 		}
@@ -46,7 +45,7 @@ final readonly class IncidentStore {
 			$current = $row && (int)$row['expires_at'] > $now
 				? Incident::restore($row['strikes'], (int)$row['hold_until'])
 				: new Incident();
-			$next = $current->observe($match, $now, $policy, $changes);
+			$next = $current->observe($scopedPath, $now, $policy, $changes, $ambiguous);
 			if ($current === $next) {
 				return $current;
 			}

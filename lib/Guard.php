@@ -51,11 +51,11 @@ final class Guard {
 
 		try {
 			$changes = $this->activity->identify($uid, $targets, $policy);
-			$path = $blocking && $match !== null ? $destination : null;
+			$path = $blocking && $match !== null ? $uid . "\0" . $destination : null;
 			if (!$changes && $path === null) {
 				return $blocking && $this->incidents->held($uid, $now) ? $this->paused() : null;
 			}
-			$incident = $this->incidents->record($uid, $path, $now, $policy, $changes);
+			$incident = $this->incidents->record($uid, $path, $now, $policy, $changes, $match['ambiguous'] ?? false);
 		} catch (Throwable $error) {
 			$this->logger->error('Could not check ransomware protection limits.', [
 				'app' => Application::ID, 'error' => $error::class,
@@ -77,7 +77,10 @@ final class Guard {
 		if ($blocking && $incident->held($now)) {
 			return $this->paused();
 		}
-		return $path === null ? null : $this->l10n->t('Ransomware protection blocked this file name. Check your device before retrying.');
+		if ($path !== null && !$incident->permits($path)) {
+			return $this->l10n->t('Ransomware protection blocked this file name. Check your device before retrying.');
+		}
+		return null;
 	}
 
 	private function paused(): string {

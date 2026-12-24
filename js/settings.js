@@ -49,6 +49,7 @@
 			return {
 				mode: fields.mode.value,
 				threshold: fields.autoPause.checked ? fields.threshold.valueAsNumber : 0,
+				nameAllowance: fields.nameAllowance.valueAsNumber,
 				windowMinutes: fields.windowMinutes.valueAsNumber,
 				holdMinutes: fields.holdMinutes.valueAsNumber,
 				includeCommon: fields.includeCommon.checked,
@@ -75,7 +76,8 @@
 			fields.autoPause.disabled = monitor
 			const pauseForNames = fields.autoPause.checked && !monitor
 			disableNumber(fields.threshold, !pauseForNames)
-			disableNumber(fields.windowMinutes, !pauseForNames)
+			disableNumber(fields.nameAllowance, monitor)
+			disableNumber(fields.windowMinutes, monitor || (!pauseForNames && fields.nameAllowance.valueAsNumber === 0))
 			const activity = operations.some(operation => fields[operation + 'Threshold'].valueAsNumber > 0)
 			for (const operation of operations) {
 				disableNumber(fields[operation + 'Window'], fields[operation + 'Threshold'].valueAsNumber === 0)
@@ -118,14 +120,18 @@
 			test.disabled = true
 			message(result, t(app, 'Checking…'), 'wait')
 			try {
-				const { match } = await post(form.dataset.previewUrl, { policy: draft, filename: fields.filename.value })
+				const { match, allowedName } = await post(form.dataset.previewUrl, { policy: draft, filename: fields.filename.value })
 				if (current !== previewId) return
-				if (!match) {
+				if (allowedName) {
+					message(result, t(app, 'Allowed by exact file name. Activity limits and pauses still apply.'), 'clear')
+				} else if (!match) {
 					message(result, t(app, 'No rule matched this name.'), 'clear')
-				} else if (draft.mode === 'block') {
-					message(result, t(app, 'The “{rule}” rule would block this file.', { rule: match.rule }), 'match')
-				} else {
+				} else if (draft.mode === 'monitor') {
 					message(result, t(app, 'The “{rule}” rule would log this match and allow the file.', { rule: match.rule }), 'match')
+				} else if (match.ambiguous && draft.nameAllowance > 0 && draft.threshold !== 1) {
+					message(result, t(app, 'The “{rule}” rule uses the per-user allowance for ambiguous names. The next match depends on recent activity.', { rule: match.rule }), 'match')
+				} else {
+					message(result, t(app, 'The “{rule}” rule would block this file.', { rule: match.rule }), 'match')
 				}
 			} catch (error) {
 				if (current === previewId) message(result, error.message, 'error')

@@ -31,7 +31,9 @@ OTHER = "/remote.php/dav/files/other/"
 
 
 def policy(mode="block", overwrite=3, delete=2, rename=3):
-    return {"mode": mode, "extensions": [".studio"], "threshold": 2, "notify": True,
+    return {"mode": mode, "extensions": [".studio", ".lock"], "threshold": 2, "notify": True,
+            "nameAllowance": 2,
+            "allowedNames": ["composer.lock", "cargo.lock", "yarn.lock", "custom.studio"],
             "notifyAdmins": True, "windowMinutes": 30, "holdMinutes": 15, "notes": [],
             "excludedExtensions": [".locked"], "excludedNotes": [], "includeCommon": False,
             "activity": {"overwrite": {"threshold": overwrite, "windowMinutes": 4},
@@ -64,9 +66,12 @@ def request(method, path, expected, data=None, user="admin", **headers):
 
 def test_files():
     request("PUT", FILES + "before.locked", 201, b"original")
-    occ("config:app:set", APP, "extension_additions", '--value=[".legacy"]')
+    occ("config:app:set", APP, "extension_additions", '--value=[".legacy",".lock"]')
     occ("config:app:set", APP, "notefile_exclusions", '--value=["files_back.txt"]')
     occ("app:enable", APP)
+    request("PUT", FILES + "composer.lock", 201, b"manifest")
+    request("COPY", FILES + "composer.lock", 201, Destination=f"http://127.0.0.1:{PORT}{FILES}Yarn.lock")
+    request("MOVE", FILES + "Yarn.lock", 201, Destination=f"http://127.0.0.1:{PORT}{FILES}Cargo.lock")
     request("PUT", FILES + "report.txt", 201, b"safe")
     request("PUT", FILES + "FILES_BACK.txt", 201, b"allowed")
     request("PUT", FILES + "report.legacy", 403, b"test")
@@ -166,6 +171,7 @@ def post(client, url, payload, token, expected=200):
 def test_settings():
     client, page = session("admin", "/settings/admin/" + APP)
     assert "Nebulas Software" in page and ".legacy" in page
+    assert 'name="allowedNames"' in page and "composer.lock" in page and 'name="nameAllowance"' in page
     assert 'href="https://nebulas-software.com/en/docs/nextcloud-ransomware-protection/#configure"' in page
     for operation in ("overwrite", "delete", "rename"):
         assert f'name="{operation}Threshold"' in page and f'name="{operation}Window"' in page
@@ -180,10 +186,15 @@ def test_settings():
     post(other, preview, {"policy": draft, "filename": "test.txt"}, attr(personal, "requesttoken"), 403)
     post(client, save, changes, "", 412)
     post(client, save, {**changes, "policy": {**draft, "threshold": -1}}, token, 422)
+    post(client, save, {**changes, "policy": {**draft, "nameAllowance": -1}}, token, 422)
     post(client, save, {**changes, "policy": policy(rename=251)}, token, 422)
     post(client, preview, {"policy": draft, "filename": "/dir/name.txt"}, token, 422)
     result = post(client, preview, {"policy": draft, "filename": "example.STUDIO"}, token)
     assert result["match"] == {"kind": "extension", "rule": ".studio"}
+    result = post(client, preview, {"policy": draft, "filename": "COMPOSER.lock"}, token)
+    assert result["match"] is None and result["allowedName"]
+    result = post(client, preview, {"policy": draft, "filename": "backup.lock"}, token)
+    assert result["match"]["ambiguous"] and not result["allowedName"]
     request("PUT", FILES + "preview.studio", 201, b"safe")
     saved = post(client, save, changes, token)
     request("PUT", FILES + "monitor.akira", 201, b"safe")
@@ -236,11 +247,7 @@ def activity_alert(kind, count, minutes, monitor=False):
     return notices
 
 
-def test_parallel_overwrites():
-    clear_activity()
-    names = [f"private-parallel-{i}" for i in range(4)]
-    for name in names:
-        other_file("PUT", name, 201, b"original")
+def parallel_puts(names):
     ready = threading.Barrier(len(names), timeout=10)
 
     def edit(name, port):
@@ -251,7 +258,39 @@ def test_parallel_overwrites():
     with ExitStack() as workers:
         ports = [PORT] + [workers.enter_context(server()) for _ in names[1:]]
         with ThreadPoolExecutor(max_workers=len(ports)) as pool:
-            statuses = list(pool.map(edit, names, ports))
+            return list(pool.map(edit, names, ports))
+
+
+def test_filename_allowance():
+    clear_activity()
+    before = alerts("other")
+    other_file("MKCOL", "nested", 201)
+    other_file("PUT", "nested/composer.lock", 201, b"manifest")
+    other_file("PUT", "project.lock", 201, b"first")
+    other_file("PUT", "project.lock", 204, b"retry")
+    other_file("COPY", "project.lock", 201, destination="nested/project.lock", legacy=True)
+    assert alerts("other") == before, "An allowed name triggered a warning"
+    other_file("PUT", "third.lock", 403, b"third")
+    other_file("GET", "third.lock", 404)
+    assert alerts("other") != before, "The first blocked name should warn the user"
+    request("PUT", FILES + "third.lock", 201, b"independent")
+    other_file("PUT", "fourth.CRAB", 403, b"test")
+    other_file("PUT", "still-allowed.txt", 201, b"ok")
+    other_file("PUT", "CRAB-DECRYPT.txt", 403, b"test")
+    other_file("PUT", "uv.lock", 403, b"paused")
+    assert other_file("GET", "nested/project.lock", 200) == b"retry"
+    clear_activity()
+    names = [f"concurrent-{i}.lock" for i in range(4)]
+    assert sorted(parallel_puts(names)) == [201, 201, 403, 403]
+    clear_activity()
+
+
+def test_parallel_overwrites():
+    clear_activity()
+    names = [f"private-parallel-{i}" for i in range(4)]
+    for name in names:
+        other_file("PUT", name, 201, b"original")
+    statuses = parallel_puts(names)
     assert sorted(statuses) == [204, 204, 403, 403], statuses
     for name, status in zip(names, statuses):
         assert other_file("GET", name, 200) == (b"changed" if status == 204 else b"original")
@@ -301,6 +340,19 @@ def test_deletions():
     other_file("PUT", "private-folder/sub/b", 201, b"b")
     other_file("DELETE", "private-folder", 403)
     assert other_file("GET", "private-folder/sub/b", 200) == b"b"
+
+
+def test_allowed_names_still_count_as_overwrites():
+    clear_activity()
+    names = ["composer.lock", "Yarn.lock", "custom.studio"]
+    for name in names:
+        other_file("PUT", name, 201, b"manifest")
+    for name in names[:2]:
+        other_file("PUT", name, 204, b"update")
+    other_file("PUT", names[2], 403, b"update")
+    assert other_file("GET", names[2], 200) == b"manifest"
+    other_file("PUT", "cargo.lock", 403, b"paused")
+    activity_alert("Overwrites", 3, 4)
 
 
 def test_folder_names():
@@ -382,10 +434,11 @@ def test_activity_settings():
     for i in range(2, 4):
         other_file("PUT", f"private-bulk-{i}", 204, b"allowed")
     assert reports == activity_alert("Overwrites", 2, 4, monitor=True)
-    configure({**policy(overwrite=0, delete=1), "threshold": 0, "notifyAdmins": False})
+    configure({**policy(overwrite=0, delete=1), "threshold": 0, "nameAllowance": 0, "notifyAdmins": False})
     for i in range(4):
         other_file("PUT", f"private-bulk-{i}", 204, b"allowed")
     other_file("PUT", "still-blocked.studio", 403, b"test")
+    other_file("PUT", "strict.lock", 403, b"test")
     before = alerts()
     other_file("DELETE", "private-four", 403)
     assert other_file("GET", "private-four", 200) == b"original"
@@ -452,9 +505,10 @@ def test_localized_manual():
 
 def run():
     try:
-        for test in (test_files, test_bulk, test_chunks, test_notifications, test_settings,
+        for test in (test_files, test_bulk, test_chunks, test_notifications, test_filename_allowance, test_settings,
                      test_admin_alert_and_persistence, test_parallel_overwrites, test_overwrites, test_deletions,
-                     test_folder_names, test_folder_replacement, test_renames, test_replacements_and_bulk,
+                     test_allowed_names_still_count_as_overwrites, test_folder_names, test_folder_replacement,
+                     test_renames, test_replacements_and_bulk,
                      test_activity_settings, test_localized_manual):
             test()
             print(test.__name__, "OK", flush=True)

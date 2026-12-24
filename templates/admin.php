@@ -70,7 +70,7 @@ $policy = $_['policy'];
 
 				<fieldset id="rp-alerts" class="rp-group">
 					<legend><?php p($l->t('Pause and notifications')); ?></legend>
-					<p class="rp-sub"><?php p($l->t('In block mode, reaching any limit stops that request and pauses further changes for the user. Files stay readable.')); ?></p>
+					<p class="rp-sub"><?php p($l->t('In block mode, an activity limit or repeated name matches can pause changes for one user. Files stay readable.')); ?></p>
 					<label class="rp-duration"><?php p($l->t('Pause duration in minutes')); ?>
 						<input name="holdMinutes" type="number" required min="1" max="1440" value="<?php p($policy->holdMinutes); ?>">
 					</label>
@@ -97,6 +97,7 @@ $policy = $_['policy'];
 					<div class="rp-examples">
 						<?php p($l->t('Try')); ?>
 						<button type="button" data-sample="report.akira">report.akira</button>
+						<button type="button" data-sample="composer.lock">composer.lock</button>
 						<button type="button" data-sample="README.txt">README.txt</button>
 					</div>
 					<output id="rp-result" for="rp-name" aria-live="polite" hidden></output>
@@ -107,9 +108,19 @@ $policy = $_['policy'];
 				<label class="rp-check">
 					<input type="checkbox" name="includeCommon" <?php if ($policy->includeCommon) { ?>checked<?php } ?>>
 					<span><?php p($l->t('Include common names and suffixes')); ?>
-						<small><?php p($l->t('May flag legitimate files such as README.txt, composer.lock and firmware.bin.')); ?></small>
+						<small><?php p($l->t('May flag legitimate files such as README.txt, backup.lock and firmware.bin.')); ?></small>
 					</span>
 				</label>
+				<details>
+					<summary>
+						<?php p($l->t('Allowed file names')); ?>
+						<span class="rp-quantity"><?php p(count($policy->allowedNames)); ?></span>
+					</summary>
+					<p class="rp-sub"><?php p($l->t('These exact names skip file name rules in every folder. Activity limits and pauses still apply.')); ?></p>
+					<label><?php p($l->t('One file name per line, case insensitive')); ?>
+						<textarea spellcheck="false" rows="5" name="allowedNames"><?php p(implode("\n", $policy->allowedNames)); ?></textarea>
+					</label>
+				</details>
 				<?php foreach ([
 					['extensions', 'notes', $l->t('Custom rules'), $l->t('Add suffixes and exact note names to the bundled rules.')],
 					['excludedExtensions', 'excludedNotes', $l->t('Exclusions'), $l->t('Remove matching literal rules. Other rules can still apply to the same file.')],
@@ -129,6 +140,18 @@ $policy = $_['policy'];
 					</details>
 				<?php endforeach; ?>
 
+				<fieldset class="rp-group">
+					<legend><?php p($l->t('File name limits per user')); ?></legend>
+					<p class="rp-sub"><?php p($l->t('Allow a few distinct paths with ambiguous suffixes such as .lock when those rules are enabled. Set 0 to block the first match. Known ransomware suffixes and ransom notes are blocked immediately.')); ?></p>
+					<div class="rp-numbers">
+						<label><?php p($l->t('Ambiguous paths allowed')); ?>
+							<input name="nameAllowance" type="number" required min="0" max="100" value="<?php p($policy->nameAllowance); ?>">
+						</label>
+						<label><?php p($l->t('Name match window')); ?>
+							<span><input name="windowMinutes" type="number" required min="1" max="1440" value="<?php p($policy->windowMinutes); ?>"><span><?php p($l->t('min')); ?></span></span>
+						</label>
+					</div>
+				</fieldset>
 				<fieldset id="rp-pause" class="rp-group">
 					<legend>
 						<label class="rp-switch">
@@ -136,15 +159,10 @@ $policy = $_['policy'];
 							<input type="checkbox" name="autoPause" role="switch" <?php if ($policy->threshold > 0) { ?>checked<?php } ?>>
 						</label>
 					</legend>
-					<p class="rp-sub"><?php p($l->t('Turning this off leaves individual name checks and file activity limits in place.')); ?></p>
-					<div class="rp-numbers">
-						<label><?php p($l->t('Distinct paths')); ?>
-							<input name="threshold" type="number" required min="1" max="100" value="<?php p($policy->threshold ?: 5); ?>">
-						</label>
-						<label><?php p($l->t('Within')); ?>
-							<span><input name="windowMinutes" type="number" required min="1" max="1440" value="<?php p($policy->windowMinutes); ?>"><span><?php p($l->t('min')); ?></span></span>
-						</label>
-					</div>
+					<p class="rp-sub"><?php p($l->t('This uses the same time window. Ambiguous matches count even when allowed. Exact names on the allowed list never count toward a name pause.')); ?></p>
+					<label class="rp-duration"><?php p($l->t('Pause at this many distinct paths')); ?>
+						<input name="threshold" type="number" required min="1" max="100" value="<?php p($policy->threshold ?: 5); ?>">
+					</label>
 				</fieldset>
 			</div>
 		</div>

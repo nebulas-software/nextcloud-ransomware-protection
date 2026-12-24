@@ -37,7 +37,11 @@ final class SettingsController extends Controller {
 		}
 		try {
 			$rules = new Rules(Policy::fromArray($policy));
-			return new JSONResponse(['match' => $rules->match($filename), 'counts' => $rules->counts()]);
+			return new JSONResponse([
+				'match' => $rules->match($filename),
+				'allowedName' => $rules->isAllowedName($filename),
+				'counts' => $rules->counts(),
+			]);
 		} catch (InvalidArgumentException $error) {
 			return $this->invalid($error->getMessage());
 		}

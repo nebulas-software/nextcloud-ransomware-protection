@@ -28,9 +28,11 @@ each account across clients.
 | A user overwrites, deletes or renames 50 distinct files within five minutes | The 50th change of that kind is refused. Changes pause for 60 minutes and the user and administrators receive alerts. |
 | A user repeatedly saves one document | The document counts once in the overwrite window. Each edit refreshes its timestamp. |
 | A user uploads new files or copies files to new destinations | These do not count as overwrites. File name rules still apply. |
-| An upload ends in `.akira` or a file is named `YOUR_FILES_ARE_LOCKED.txt` | The write is refused. Nextcloud notifies the user on the first match. |
-| A client retries the same path | The file remains blocked. The retry adds no new strike. |
-| Five distinct paths match within 30 minutes | The account's WebDAV writes and deletions pause for 60 minutes. Administrators and the user receive a notification. |
+| A project contains `composer.lock`, `Cargo.lock` or `yarn.lock` | These exact names skip file name checks. They still count toward activity limits and respect active pauses. |
+| A user writes three other distinct paths ending in `.lock` in 30 minutes, with the `.lock` rule enabled | The first two are allowed. The third is refused. The allowance is shared across enabled ambiguous suffixes. |
+| An upload ends in `.akira` or a file is named `YOUR_FILES_ARE_LOCKED.txt` | The first write is refused. Nextcloud notifies the user on the first block. |
+| A client retries the same path | The retry uses no additional allowance and adds no new name match. |
+| Five distinct paths match within 30 minutes | Allowed ambiguous matches also count. The fifth write is refused and changes pause for 60 minutes. Administrators and the user receive a notification. |
 | A user downloads a file during a pause | Reading stays available. Other accounts can continue working. |
 
 Each activity has its own rolling window. For example, 30 overwrites and 20 deletions
@@ -70,7 +72,17 @@ Open **Administration settings → Ransomware protection**. Changes apply across
    and administrator-supplied regular expressions are unsupported.
 5. Use **Exclusions** to remove individual literal rules. Other indicators can still match.
    Common names such as `README.txt` and suffixes such as `.lock` and `.bin` are opt-in.
-6. **Test a file name** against the unsaved rules, then **Save changes**. The preview
+6. Review **Allowed file names**. The 22 defaults cover dependency lockfiles. Each
+   entry matches the complete name, ignoring case, in any folder. For example,
+   `composer.lock.CRAB` still triggers the GandCrab rule. Remove an entry to apply
+   the normal file name checks to it again.
+7. Under **File name limits per user**, choose how many distinct paths with
+   [ambiguous suffixes](resources/common-extensions.txt) may pass within the name
+   match window. This applies when a common rule is enabled, including by a custom
+   or imported rule. Set the allowance to 0 for immediate blocking. Ransom notes
+   and specific ransomware indicators always take priority over ambiguous suffixes.
+   A permitted write can still be harmful. Review the allowance before deployment.
+8. **Test a file name** against the unsaved rules, then **Save changes**. The preview
    checks names only. It neither uploads a file nor records activity.
 
 Users can see their protection status under **Personal settings → Security**.
@@ -106,7 +118,7 @@ and Python 3.11 or newer. Run these commands from the repository root.
 
 ```sh
 python3 scripts/package.py
-tar -xzf build/ransomware_protection-2.0.0-unsigned.tar.gz -C /path/to/nextcloud/apps
+tar -xzf build/ransomware_protection-2.1.0-unsigned.tar.gz -C /path/to/nextcloud/apps
 php /path/to/nextcloud/occ app:enable ransomware_protection
 ```
 

@@ -4,6 +4,8 @@
 
 ### Added
 
+- Allow 22 common dependency lockfiles by exact name, including `composer.lock`. Administrators can edit the list. Activity limits and active pauses still apply.
+- Allow two distinct paths with enabled ambiguous suffixes per user in 30 minutes by default. The third is refused. Known ransomware suffixes and ransom notes remain blocked immediately.
 - Nextcloud 35 support for authenticated Files WebDAV uploads, overwrites, copies, moves, assembled chunks and bulk requests.
 - Independent per-user limits for overwrites, deletions and renames, including edits with unchanged names. Each defaults to 50 distinct files in five minutes.
 - Automatic blocking at the configured limit and administrator alerts with the affected account, activity, time window and pause duration. Monitor mode reports bursts without blocking changes.

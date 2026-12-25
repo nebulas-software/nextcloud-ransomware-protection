@@ -16,6 +16,20 @@ the account, type of change and limit reached. A monitor alert means the app all
 the changes. In block mode the app refuses the triggering request. Earlier requests
 and those already in progress may still have changed data.
 
+A **likely routine** assessment describes earlier uploads in the batch. Verify the
+pending files separately before clearing a restriction. For any ambiguous extension, the app
+can accept a new file if it validates the complete contents against an
+established structure. Direct uploads, final chunk assemblies and individual
+bulk parts share the same counters. For streamed tables, every row must pass
+before Nextcloud publishes the temporary file. For bulk requests, the app
+checks the entire parsed part before writing. A client checksum alone cannot
+authorize an upload. A pending transfer still counts toward limits and is
+never a reusable permission. Opaque or unsupported inputs keep
+the normal block. A consistent structure
+does not prove intent or validate the meaning of the values. An older file can
+itself be unsafe. A **possible encryption** warning requires investigation even if
+the extension is common in the group. Inconclusive evidence leaves the warning in place.
+
 Check all devices syncing the account and compare the files with independent backups.
 Investigate changes outside authenticated Files WebDAV too. The checks count distinct
 file identities in rolling windows. They cannot establish intent, identify every

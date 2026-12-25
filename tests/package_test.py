@@ -31,7 +31,9 @@ class PackageTest(unittest.TestCase):
                     self.assertTrue(item.isfile() or item.isdir())
                     if item.isfile():
                         names.append(item.name.split("/", 1)[1])
-                self.assertTrue({"lib/DavPlugin.php", "resources/notes.txt", "templates/admin.php",
+                self.assertTrue({"lib/DavPlugin.php", "lib/ContentSample.php", "lib/IncidentAssessment.php", "lib/PendingUpload.php",
+                                 "lib/ChunkUpload.php", "lib/BulkUpload.php", "lib/StructuredText.php", "lib/NumericTable.php", "lib/TableFilter.php", "lib/UploadReview.php",
+                                 "resources/notes.txt", "templates/admin.php",
                                  "css/settings.css", "js/settings.js", "img/app.svg", "CHANGELOG.md",
                                  "NOTICE.md", "COPYING"}.issubset(names))
                 self.assertNotIn("appinfo/signature.json", names)

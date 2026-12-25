@@ -9,30 +9,34 @@ namespace OCA\RansomwareProtection;
 
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\Files\Events\Node\BeforeNodeWrittenEvent;
+use OCP\Files\NotFoundException;
 use OCP\HintException;
 use Sabre\DAV\Exception\Forbidden;
 use Sabre\DAV\ICollection;
 use Sabre\DAV\Server;
 use Sabre\DAV\ServerPlugin;
 use Sabre\HTTP\RequestInterface;
+use Sabre\HTTP\ResponseInterface;
 
 final class DavPlugin extends ServerPlugin {
 	public function __construct(
 		private readonly Guard $guard,
 		private readonly IEventDispatcher $events,
+		private readonly BulkUpload $bulk,
 	) {
 	}
 
 	public function initialize(Server $server): void {
 		$legacy = str_ends_with(rtrim($server->getBaseUri(), '/'), '/webdav');
 		$relative = static fn (string $uri) => FilesPath::relative($uri, $legacy);
-		$check = function (?string $destination, array $targets = [], bool $upload = false): void {
-			$message = $this->guard->denial($destination, $targets, $upload);
+		$check = function (?string $destination, array $targets = []): void {
+			$message = $this->guard->denial($destination, $targets);
 			if ($message !== null) {
 				throw new Forbidden($message);
 			}
 		};
-		$write = static function (string $uri, ?string $from = null, bool $move = false) use ($relative, $check, $server): void {
+		$chunk = null;
+		$write = function (string $uri, ?string $from = null, bool $move = false) use ($relative, $check, $server, &$chunk): void {
 			$destination = $relative($uri);
 			$targets = $destination === null ? [] : ['overwrite' => $destination];
 			$isFolder = false;
@@ -45,18 +49,55 @@ final class DavPlugin extends ServerPlugin {
 			if ($targets) {
 				// Folder transfers still count toward activity limits and respect active pauses.
 				$assembly = $move && $from !== null && str_starts_with(ltrim($from, '/'), 'uploads/') && !isset($targets['rename']);
-				$check($isFolder ? null : $destination, $targets, $assembly);
+				if ($assembly && $destination !== null) {
+					$chunk = null;
+					$prepare = static function () use ($server, $from, $uri, &$chunk): ?PendingUpload {
+						$chunk = ChunkUpload::prepare($server, $from, $uri);
+						return $chunk?->pending;
+					};
+					$message = $this->guard->denial($destination, $targets, upload: true, prepare: $prepare);
+					if ($message !== null) {
+						$chunk = null;
+						throw new Forbidden($message);
+					}
+					if ($chunk !== null) {
+						$this->watchPublication($destination, $chunk->pending);
+					}
+					return;
+				}
+				$check($isFolder ? null : $destination, $targets);
 			}
 		};
 
-		$server->on('beforeCreateFile', static function (string $uri) use ($relative, $check): void {
-			if (($path = $relative($uri)) !== null) {
-				$check($path, upload: true);
+		$server->on('beforeCreateFile', function (string $uri, mixed &$data) use ($relative, $server, $legacy): void {
+			$path = $relative($uri);
+			if ($path === null) {
+				return;
+			}
+			$request = $server->httpRequest;
+			$pending = null;
+			if ($request->getMethod() === 'PUT' && !$request->getHeader('Transfer-Encoding') && !$request->getHeader('Content-Encoding')) {
+				$owner = $legacy ? null : explode('/', trim($uri, '/'), 3)[1];
+				$pending = PendingUpload::from($data, $request->getHeader('Content-Length'), $owner);
+			}
+			$message = $this->guard->denial($path, upload: true, pending: $pending);
+			if ($message !== null || ($pending !== null && $pending->stream() === null)) {
+				throw new Forbidden($message ?? 'Could not verify the upload.');
+			}
+			if ($pending !== null && ($pending->streaming() || $pending->stream() !== $data)) {
+				$data = $pending->stream();
+				$this->watchPublication($path, $pending);
 			}
 		}, 5);
 		$server->on('beforeWriteContent', static fn (string $uri) => $write($uri), 5);
 		// Check before chunk assembly. A source under uploads/ is not a renamed file.
 		$server->on('beforeMove', static fn (string $from, string $to) => $write($to, $from, move: true), 5);
+		// Run after earlier MOVE checks, before Nextcloud's standard FutureFile handler (100).
+		$server->on('beforeMove', static function (string $from, string $to) use ($server, &$chunk): bool {
+			$ready = $chunk;
+			$chunk = null;
+			return $ready === null || $ready->publish($server, $from, $to);
+		}, 95);
 		$server->on('beforeCopy', static fn (string $from, string $to) => $write($to, $from), 5);
 		// Sabre also unbinds the source and/or destination during MOVE and COPY.
 		$method = $server->httpRequest->getMethod();
@@ -70,25 +111,39 @@ final class DavPlugin extends ServerPlugin {
 		}
 
 		if (!$legacy) {
-			$server->on('method:POST', $this->protectBulk(...), 5);
+			$server->on('method:POST', fn (RequestInterface $request, ResponseInterface $response) =>
+				$this->bulk->handle($server, $request, $response, $this->guard, $this->events), 9);
 		}
 	}
 
-	// Nextcloud's bulk endpoint writes each part through the Files API, outside Sabre's PUT hooks.
-	public function protectBulk(RequestInterface $request): void {
-		if ($request->getPath() !== 'bulk') {
-			return;
-		}
-		$this->events->addListener(BeforeNodeWrittenEvent::class, function (BeforeNodeWrittenEvent $event): void {
-			$parts = explode('/', ltrim($event->getNode()->getPath(), '/'), 3);
-			if (($parts[1] ?? null) !== 'files' || !isset($parts[2])) {
+	private function watchPublication(string $path, PendingUpload $pending): void {
+		// Recheck under Nextcloud's write lock in case another client created the destination.
+		$this->events->addListener(BeforeNodeWrittenEvent::class, static function (BeforeNodeWrittenEvent $event) use ($path, $pending): void {
+			$node = $event->getNode();
+			$parts = explode('/', ltrim($node->getPath(), '/'), 3);
+			if (($parts[1] ?? null) !== 'files' || ($parts[2] ?? null) !== $path) {
 				return;
 			}
-			// Bulk uploads emit a provisional node even when this path already exists.
-			$message = $this->guard->denial($parts[2], ['overwrite' => $parts[2]], upload: true);
-			if ($message !== null) {
+			if ($pending->owner !== null && $parts[0] !== $pending->owner) {
+				$message = 'Upload account changed before publication.';
 				throw new HintException($message, $message);
 			}
+			try {
+				$node->getId();
+			} catch (NotFoundException) {
+				// For part files this event precedes publication. On a direct write it
+				// fires before reading, so the stream cannot be confirmed.
+				if ($pending->streaming() && !$pending->confirm()) {
+					$message = 'Upload verification is incomplete or protection changed.';
+					throw new HintException($message, $message);
+				}
+				return;
+			} catch (\Throwable) {
+				// Treat an uncertain destination as an existing file.
+			}
+			// Nextcloud propagates HintException through the filesystem write hook.
+			$message = 'A verified upload cannot replace an existing file.';
+			throw new HintException($message, $message);
 		});
 	}
 }

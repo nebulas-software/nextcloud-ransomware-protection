@@ -47,7 +47,11 @@ final readonly class IncidentStore {
 		array $changes,
 		bool $ambiguous = false,
 		bool $newUpload = false,
+		?callable $candidate = null,
+		?callable $verifyUpload = null,
+		?string &$reservation = null,
 	): Incident {
+		$reservation = null;
 		$account = hash('sha256', $uid);
 		foreach ($changes as $operation => $files) {
 			$changes[$operation] = array_map(static fn (string $id): string => $uid . "\0" . $id, $files);
@@ -64,17 +68,31 @@ final readonly class IncidentStore {
 			$current = $row && (int)$row['expires_at'] > $now
 				? Incident::restore($row['strikes'], (int)$row['hold_until'], $restricted)
 				: new Incident(uploadsRestricted: $restricted);
-			$next = $current->observe($scopedPath, $now, $policy, $changes, $ambiguous, $newUpload);
+			// A conflicting update invalidates the proof. Never re-read the request or replay an approval.
+			$next = $current->observe($scopedPath, $now, $policy, $changes, $ambiguous, $newUpload, $candidate,
+				$attempt === 0 ? $verifyUpload : null);
 			if ($current === $next) {
 				return $current;
 			}
 
 			$values = $this->values($next, $next->expiresAt($policy));
 			if ($this->save($account, $row['revision'] ?? null, $values)) {
+				if ($next->afterValidation !== null) {
+					$reservation = $values['revision'];
+				}
 				return $next;
 			}
 		}
 		throw new RuntimeException('Concurrent incident updates did not settle.');
+	}
+
+	/** Never retry a stale reservation or replace a new hold, restriction or concurrent activity. */
+	public function confirm(string $uid, Incident $reserved, string $revision, Policy $policy, int $now): bool {
+		$confirmed = $reserved->afterValidation;
+		if ($confirmed === null || $confirmed->expiresAt($policy) <= $now) {
+			return false;
+		}
+		return $this->save(hash('sha256', $uid), $revision, $this->values($confirmed, $confirmed->expiresAt($policy)));
 	}
 
 	private function save(string $account, ?string $revision, array $values): bool {

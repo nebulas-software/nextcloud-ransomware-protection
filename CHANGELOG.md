@@ -1,12 +1,18 @@
 # Changelog
 
-## [Unreleased]
+## [2.3.0] - 2026-12-25
+
+### Added
+
+- Classify upload bursts automatically using local file samples and older extensions in the account and its groups. Likely routine batches receive a review request. Possible encryption is highlighted. Profiling defaults to on, respects saved opt-outs and samples at most 18 KiB per upload alert. Administrator reports can compare the headers, field names and sizes of earlier files for any ambiguous suffix, without changing block decisions. After the allowance, up to two files across direct PUTs, local chunk assemblies and bulk parts combined can pass when the profile agrees and the complete content can be verified. Every ambiguous suffix is eligible for small structured files and numeric tables of any size. Large PUTs and assemblies require temporary part files. Each bulk part is checked before its Files API write. Exact text copies remain eligible. All uploads still count toward the hard limit.
+
+## [2.2.0]
 
 ### Added
 
 - Detect bursts of new uploads with enabled ambiguous extensions across WebDAV, chunk assembly and bulk requests. At five distinct paths in 30 minutes by default, alert administrators and restrict only that user's new ambiguous uploads across retries. Administrators can release them with `occ ransomware_protection:block <user-id> --clear-uploads`.
 - Allow 22 common dependency lockfiles by exact name, including `composer.lock`. Administrators can edit the list. Activity limits and active pauses still apply.
-- Allow two distinct paths with enabled ambiguous suffixes per user in 30 minutes by default. The third is refused. Known ransomware suffixes and ransom notes remain blocked immediately.
+- Allow two distinct paths with enabled ambiguous suffixes per user in 30 minutes by default. Further uploads require verification. Known ransomware suffixes and ransom notes remain blocked immediately.
 - Nextcloud 35 support for authenticated Files WebDAV uploads, overwrites, copies, moves, assembled chunks and bulk requests.
 - Independent per-user limits for overwrites, deletions and renames, including edits with unchanged names. Each defaults to 50 distinct files in five minutes.
 - Automatic blocking at the configured limit and administrator alerts with the affected account, activity, time window and pause duration. Monitor mode reports bursts without blocking changes.

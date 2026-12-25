@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace OCA\RansomwareProtection;
 
+use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\Files\Node;
@@ -18,10 +19,11 @@ final readonly class FileActivity {
 
 	/**
 	 * @param array<string, string> $targets User-relative paths by operation.
-	 * @return array<string, list<string>> Existing file identities by operation.
+	 * @return array{array<string, list<string>>, ?File} Identities by operation and the original overwrite target.
 	 */
 	public function identify(string $uid, array $targets, Policy $policy, bool $checkUpload = false): array {
 		$changes = [];
+		$existing = null;
 		foreach ($targets as $operation => $path) {
 			// Chunk assembly and bulk writes may replace an existing file even if overwrite limits are off.
 			if ($policy->activity[$operation]['threshold'] === 0 && !($checkUpload && $operation === 'overwrite')) {
@@ -35,8 +37,11 @@ final readonly class FileActivity {
 				continue;
 			}
 			$changes[$operation] = $this->identities($node, $operation);
+			if ($operation === 'overwrite' && $node instanceof File) {
+				$existing = $node;
+			}
 		}
-		return $changes;
+		return [$changes, $existing];
 	}
 
 	/** @return list<string> */

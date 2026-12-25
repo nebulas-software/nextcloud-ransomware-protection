@@ -55,6 +55,7 @@
 				includeCommon: fields.includeCommon.checked,
 				notify: fields.notify.checked,
 				notifyAdmins: fields.notifyAdmins.checked,
+				assessIncidents: fields.assessIncidents.checked,
 				activity: Object.fromEntries(operations.map(operation => [operation, {
 					threshold: fields[operation + 'Threshold'].valueAsNumber,
 					windowMinutes: fields[operation + 'Window'].valueAsNumber,

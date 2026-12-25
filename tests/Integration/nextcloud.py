@@ -32,7 +32,7 @@ OTHER = "/remote.php/dav/files/other/"
 
 def policy(mode="block", overwrite=3, delete=2, rename=3):
     return {"mode": mode, "extensions": [".studio", ".lock"], "threshold": 2, "notify": True,
-            "nameAllowance": 2,
+            "nameAllowance": 2, "assessIncidents": True,
             "allowedNames": ["composer.lock", "cargo.lock", "yarn.lock", "custom.studio"],
             "notifyAdmins": True, "windowMinutes": 30, "holdMinutes": 15, "notes": [],
             "excludedExtensions": [".locked"], "excludedNotes": [], "includeCommon": False,
@@ -99,10 +99,14 @@ def test_files():
 
 
 def bulk(names, user):
+    return bulk_parts([(name, b"ok") for name in names], user)
+
+
+def bulk_parts(files, user):
     parts = b""
-    for name in names:
-        parts += (f"--batch\r\nX-File-Path: {name}\r\nContent-Length: 2\r\n"
-                  f"OC-Checksum: SHA256:{hashlib.sha256(b'ok').hexdigest()}\r\n\r\nok\r\n").encode()
+    for name, body in files:
+        parts += (f"--batch\r\nX-File-Path: {name}\r\nContent-Length: {len(body)}\r\n"
+                  f"OC-Checksum: SHA256:{hashlib.sha256(body).hexdigest()}\r\n\r\n").encode() + body + b"\r\n"
     return json.loads(request("POST", "/remote.php/dav/bulk", 200, parts + b"--batch--\r\n", user=user,
                               **{"Content-Type": "multipart/related; boundary=batch"}))
 
@@ -554,6 +558,183 @@ def test_activity_settings():
                and "1 file in 1 minute." in n["message"] for n in alerts())
 
 
+def test_incident_assessment():
+    clear_activity()
+    client, page = session("admin", "/settings/admin/" + APP)
+    assert re.search(r'name="assessIncidents"\s+checked', page)
+    revision = attr(page, "revision")
+
+    def configure(settings):
+        nonlocal revision
+        payload = {"policy": settings, "revision": revision}
+        revision = post(client, attr(page, "save-url"), payload, attr(page, "requesttoken"))["revision"]
+
+    def measurements(series):
+        return b"time,pressure,level\n" + f"{series},10.32,-2\n".encode() * (2000 + series)
+
+    def manifest(release):
+        return "".join(f"package-{i}=={release}.2.3\n" for i in range(18)).encode()
+
+    configure({**policy(), "extensions": [], "assessIncidents": False})
+    template = b"build = stable\n" * 100
+    occ("group:add", "review-team")
+    occ("group:adduser", "review-team", "other")
+    for uid in ("peer-a", "peer-b", "other"):
+        if uid != "other":
+            subprocess.run(["php", "occ", "user:add", "--password-from-env", uid], check=True,
+                           env={**os.environ, "OC_PASS": PASSWORD})
+            occ("group:adduser", "review-team", uid)
+        for i in range(48 if uid == "other" else 16):
+            request("PUT", f"/remote.php/dav/files/{uid}/history-{i}.lock", 201, template, user=uid)
+        for i in range(16):
+            request("PUT", f"/remote.php/dav/files/{uid}/history-{i}.info", 201, manifest(1), user=uid)
+        for i in range(16):
+            request("PUT", f"/remote.php/dav/files/{uid}/history-{i}.xyz", 201, measurements(0), user=uid)
+    # Backdate only these fixtures on the disposable SQLite instance.
+    subprocess.run(["php", "-r", r"""
+        define("OC_CONSOLE", true);
+        require "lib/base.php";
+        $db = \OCP\Server::get(\OCP\IDBConnection::class);
+        $old = time() - 172800;
+        $where = "path LIKE 'files/history-%.lock' OR path LIKE 'files/history-%.info' OR path LIKE 'files/history-%.xyz'";
+        $db->executeStatement("UPDATE *PREFIX*filecache SET mtime = ? WHERE $where", [$old]);
+        $db->executeStatement("UPDATE *PREFIX*filecache_extended SET upload_time = ?
+            WHERE fileid IN (SELECT fileid FROM *PREFIX*filecache WHERE $where)", [$old]);
+    """], check=True)
+    def assemble(name, body, expected):
+        path = "/remote.php/dav/uploads/other/" + name.replace(".", "-")
+        dest = f"http://127.0.0.1:{PORT}{OTHER}{name}"
+        request("MKCOL", path, 201, user="other", Destination=dest)
+        # Deliver chunks out of order. Split the column header and a data row.
+        pieces = [body[:7], body[7:23], body[23:]]
+        for number in (3, 1, 2):
+            request("PUT", f"{path}/{number:05}", 201, pieces[number - 1], user="other", Destination=dest)
+        request("MOVE", path + "/.file", expected, user="other", Destination=dest,
+                **{"OC-Total-Length": str(len(body))})
+        if expected == 201:
+            assert other_file("GET", name, 200) == body
+        else:
+            other_file("GET", name, 404)
+            request("DELETE", path, 204, user="other")
+
+    clear_activity()
+    configure({**policy(), "extensions": [".xyz"], "threshold": 5})
+    other_file("PUT", "start.xyz", 201, measurements(1))
+    assert not bulk_parts([("second.xyz", measurements(2))], "other")["second.xyz"]["error"]
+    assemble("assembled.xyz", measurements(3), 201)
+    result = bulk_parts([("fourth.xyz", measurements(4)), ("fifth.xyz", measurements(5)),
+                         ("after-limit.txt", b"normal")], "other")
+    assert [item["error"] for item in result.values()] == [False, True, False], result
+    assert other_file("GET", "fourth.xyz", 200) == measurements(4)
+    other_file("GET", "fifth.xyz", 404)
+    assemble("restricted.xyz", measurements(6), 403)
+
+    for transport in ("bulk", "chunks"):
+        clear_activity()
+        first = [(f"{transport}-first-{i}.xyz", measurements(i)) for i in (1, 2)]
+        assert all(not part["error"] for part in bulk_parts(first, "other").values())
+        data = measurements(3)
+        broken = data[:7811] + b"\x00" + data[7812:]
+        name = f"{transport}-invalid.xyz"
+        if transport == "chunks":
+            assemble(name, broken, 403)
+        else:
+            assert bulk_parts([(name, broken)], "other")[name]["error"]
+            other_file("GET", name, 404)
+        other_file("PUT", f"{transport}-after.xyz", 403, data)
+
+    clear_activity()
+    for i in range(1, 5):
+        other_file("PUT", f"measure-{i}.xyz", 201, measurements(i))
+        assert other_file("GET", f"measure-{i}.xyz", 200) == measurements(i)
+    other_file("PUT", "measure-5.xyz", 403, measurements(5))
+    other_file("GET", "measure-5.xyz", 404)
+    clear_activity()
+    for i in (6, 7):
+        other_file("PUT", f"measure-{i}.xyz", 201, measurements(i))
+    # Damage a byte outside all three history sample regions. The pending body must be checked in full.
+    body = measurements(8)
+    damaged = body[:7251] + b"\x00" + body[7252:]
+    other_file("PUT", "measure-bad.xyz", 403, damaged)
+    other_file("GET", "measure-bad.xyz", 404)
+    other_file("PUT", "measure-after.xyz", 403, measurements(9))
+
+    for enabled in (False, True):
+        clear_activity()
+        configure({**policy(), "extensions": [".info"], "assessIncidents": enabled, "threshold": 5})
+        prefix = "profile" if enabled else "unprofiled"
+        for release in (2, 3):
+            other_file("PUT", f"{prefix}-{release}.info", 201, manifest(release))
+        other_file("PUT", f"{prefix}-15.info", 201 if enabled else 403, manifest(15))
+        if enabled:
+            assert other_file("GET", "profile-15.info", 200) == manifest(15)
+            other_file("PUT", "profile-4.info", 201, manifest(4))
+            assert other_file("GET", "profile-4.info", 200) == manifest(4)
+            other_file("PUT", "profile-5.info", 403, manifest(5))
+            other_file("GET", "profile-5.info", 404)
+        else:
+            other_file("GET", "unprofiled-15.info", 404)
+    clear_activity()
+    for i in (1, 2):
+        other_file("PUT", f"small-{i}.info", 201, manifest(i))
+    assemble("small-assembled.info", manifest(3), 201)
+    result = bulk_parts([("small-bulk.info", manifest(4)), ("small-last.info", manifest(5))], "other")
+    assert not result["small-bulk.info"]["error"] and result["small-last.info"]["error"], result
+    assert other_file("GET", "small-bulk.info", 200) == manifest(4)
+    clear_activity()
+    for release in (6, 7):
+        other_file("PUT", f"check-{release}.info", 201, manifest(release))
+    other_file("PUT", "changed.info", 403, manifest(8).replace(b"package-7", b"unknown-7"))
+    other_file("GET", "changed.info", 404)
+
+    # Same profile, real bytes, same hard threshold. Verification must change the PUT result.
+    for enabled in (False, True):
+        clear_activity()
+        configure({**policy(), "assessIncidents": enabled, "threshold": 5})
+        prefix = "verified" if enabled else "disabled"
+        for i in range(2):
+            other_file("PUT", f"{prefix}-{i}.lock", 201, b"readable text\n" * 500)
+        other_file("PUT", f"{prefix}-copy.lock", 201 if enabled else 403, template)
+        if enabled:
+            assert other_file("GET", "verified-copy.lock", 200) == template
+            other_file("PUT", "verified-legacy.lock", 201, template, legacy=True)
+            assert other_file("GET", "verified-legacy.lock", 200) == template
+            other_file("PUT", "verified-copy.lock", 403, b"replacement")
+            assert other_file("GET", "verified-copy.lock", 200) == template
+            other_file("PUT", "verified-limit.lock", 403, template)
+            other_file("GET", "verified-limit.lock", 404)
+            other_file("PUT", "verified-retry.lock", 403, template)
+        else:
+            other_file("GET", "disabled-copy.lock", 404)
+    clear_activity()
+    for i in range(2):
+        other_file("PUT", f"compare-{i}.lock", 201, b"readable text\n" * 500)
+    changed = template[:500] + b"!" + template[501:]
+    other_file("PUT", "different.lock", 403, changed)
+    other_file("GET", "different.lock", 404)
+    other_file("PUT", "later.lock", 403, template)
+    clear_activity()
+    configure({**policy(), "assessIncidents": True, "threshold": 3})
+    for i in range(3):
+        other_file("PUT", f"private-text-{i}.lock", 201 if i < 2 else 403, b"readable text\n" * 500)
+    notices = alerts()
+    assert any("this account and its group" in n["message"] and "appear routine" in n["subject"]
+               for n in notices), notices[:1]
+    assert all(value not in json.dumps(notices) for value in ("private-text-", "peer-a", "review-team"))
+    assert "appear routine" not in json.dumps(alerts("other"))
+    other_file("PUT", "private-retry.lock", 403, b"retry")
+    clear_activity()
+    for i in range(3):
+        other_file("PUT", f"private-check-{i}.txt", 201, b"original")
+    for i in range(3):
+        other_file("PUT", f"private-check-{i}.txt", 204 if i < 2 else 403, bytes(range(256)) * 30)
+    assert any("Possible encryption" in n["subject"] for n in alerts())
+    assert "Possible encryption" not in json.dumps(alerts("other"))
+    assert other_file("GET", "private-check-2.txt", 200) == b"original"
+    clear_activity()
+    configure(policy())
+
+
 def install():
     archive = Path("nextcloud.tar.bz2")
     subprocess.run(["curl", "-fsSL", "--connect-timeout", "20", "--max-time", "300", "--retry", "2", "-o", str(archive),
@@ -611,7 +792,7 @@ def run():
                      test_admin_alert_and_persistence, test_parallel_overwrites, test_overwrites, test_deletions,
                      test_allowed_names_still_count_as_overwrites, test_folder_names, test_folder_replacement,
                      test_renames, test_replacements_and_bulk,
-                     test_activity_settings, test_localized_manual):
+                     test_activity_settings, test_localized_manual, test_incident_assessment):
             test()
             print(test.__name__, "OK", flush=True)
     except Exception:

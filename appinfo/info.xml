@@ -12,11 +12,12 @@
 * Recognize ransomware suffixes and ransom note names. Test a name, add local rules and exclude false positives.
 * Allow exact names such as composer.lock and set a per-user allowance for ambiguous suffixes.
 * Detect bursts of new uploads with ambiguous extensions across retries. Restrict those uploads for the affected account until administrator review while ordinary uploads continue.
+* Automatically flag possible encryption and identify likely routine uploads using small home file samples and extension history in the account and its groups. Allow up to two additional files across direct uploads, chunk assemblies and bulk parts combined on local or primary S3 storage after complete content validation. Supported forms include small structured files, exact text copies and streamed numeric tables. Verified files still count toward the limit.
 
 Free and open source under AGPL-3.0-or-later. Based on the original work by Joas Schilling and Nextcloud contributors.
 
-Legitimate batch changes can trigger alerts. Some attacks may go undetected. This app does not inspect file contents, repair damaged files or protect direct server writes. Keep independent, tested backups.]]></description>
-	<version>2.2.0</version>
+Legitimate batch changes can trigger alerts. Some attacks may go undetected. File sampling is on by default and can be disabled. This app cannot confirm infection, repair damaged files or protect direct server writes. Keep independent, tested backups.]]></description>
+	<version>2.4.1</version>
 	<licence>agpl</licence>
 	<author homepage="https://nebulas-software.com/">Nebulas Software</author>
 	<namespace>RansomwareProtection</namespace>

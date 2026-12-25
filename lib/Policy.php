@@ -41,6 +41,7 @@ final readonly class Policy {
 		public array $activity = self::ACTIVITY_DEFAULTS,
 		public array $allowedNames = self::DEFAULT_ALLOWED_NAMES,
 		public int $nameAllowance = 2,
+		public bool $assessIncidents = true,
 	) {
 		if (!in_array($mode, ['block', 'monitor'], true)
 			|| $threshold < 0 || $threshold > 100
@@ -88,7 +89,7 @@ final readonly class Policy {
 		}
 		// Keep the existing size budget for 2.0 policies when adding built-in defaults.
 		$budget = get_object_vars($policy);
-		unset($budget['nameAllowance'], $budget['allowedNames']);
+		unset($budget['assessIncidents'], $budget['nameAllowance'], $budget['allowedNames']);
 		$customNames = array_diff($policy->allowedNames, self::DEFAULT_ALLOWED_NAMES);
 		if ($customNames) {
 			$budget['allowedNames'] = array_values($customNames);

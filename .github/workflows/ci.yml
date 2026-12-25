@@ -21,6 +21,10 @@ jobs:
       fail-fast: false
       matrix:
         php: ['8.3', '8.4', '8.5']
+        storage: [local]
+        include:
+          - php: '8.5'
+            storage: s3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,7 +37,7 @@ jobs:
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: ${{ matrix.php }}
-          extensions: ctype, curl, dom, fileinfo, gd, intl, mbstring, pdo_sqlite, simplexml, sodium, xmlreader, xmlwriter, zip
+          extensions: ctype, curl, dom, fileinfo, gd, intl, mbstring, pdo_sqlite, redis, simplexml, sodium, xmlreader, xmlwriter, zip
           tools: phpunit:12
           coverage: none
           ini-values: memory_limit=512M
@@ -48,4 +52,18 @@ jobs:
           curl --fail --silent --show-error --location --retry 3 -o "$RUNNER_TEMP/info.xsd" https://apps.nextcloud.com/schema/apps/info.xsd
           php -r '$xml = new DOMDocument(); exit($xml->load("appinfo/info.xml") && $xml->schemaValidate($argv[1]) ? 0 : 1);' "$RUNNER_TEMP/info.xsd"
       - name: Test Nextcloud installation and WebDAV
+        if: matrix.storage == 'local'
         run: python3 tests/Integration/nextcloud.py
+      - name: Test Nextcloud on a loopback S3 store with both chunk protocols
+        if: matrix.storage == 's3'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fixture"
+          "$RUNNER_TEMP/fixture/bin/pip" install 'moto[server]>=5.1,<6'
+          sudo apt-get update -qq
+          sudo apt-get install -y redis-server
+          redis-server --bind 127.0.0.1 --port 16379 --save "" --daemonize yes
+          "$RUNNER_TEMP/fixture/bin/moto_server" -H 127.0.0.1 -p 15000 > "$RUNNER_TEMP/s3.log" 2>&1 &
+          fixture=$!
+          trap 'kill "$fixture" || true' EXIT
+          curl --silent --fail --retry 10 --retry-connrefused http://127.0.0.1:15000/ > /dev/null
+          python3 tests/Integration/nextcloud.py --s3

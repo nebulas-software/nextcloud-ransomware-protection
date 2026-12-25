@@ -29,6 +29,7 @@ final readonly class Section implements IIconSection {
 	}
 
 	public function getIcon(): string {
-		return $this->urls->imagePath(Application::ID, 'app.svg');
+		// Nextcloud inverts dark settings icons when the dark theme is active.
+		return $this->urls->imagePath(Application::ID, 'settings.svg');
 	}
 }

@@ -18,7 +18,7 @@ final readonly class Alerts {
 	public function __construct(private IManager $notifications, private IGroupManager $groups) {
 	}
 
-	public function send(string $uid, Incident $incident, Policy $policy, string $signal): void {
+	public function send(string $uid, Incident $incident, Policy $policy, string $signal, array $assessment = []): void {
 		$paused = $policy->mode === 'block' && $incident->until !== 0;
 		$restricted = $policy->mode === 'block' && $signal === 'uploads';
 		$params = ['minutes' => $policy->holdMinutes];
@@ -33,7 +33,7 @@ final readonly class Alerts {
 				if ($recipient === $uid) {
 					$notifyUser = false;
 				}
-				$this->deliver($recipient, $uid, $subject, ['uid' => $uid] + $params);
+				$this->deliver($recipient, $uid, $subject, ['uid' => $uid] + $params + $assessment);
 			}
 		}
 		if ($notifyUser) {

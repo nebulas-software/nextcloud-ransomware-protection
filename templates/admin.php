@@ -82,7 +82,11 @@ $policy = $_['policy'];
 						<input type="checkbox" name="notifyAdmins" <?php if ($policy->notifyAdmins) { ?>checked<?php } ?>>
 						<span><?php p($l->t('Notify administrators of upload restrictions, pauses and limits reached in monitor mode')); ?></span>
 					</label>
-					<p class="rp-sub"><?php p($l->t('Nextcloud alerts omit file names and paths.')); ?></p>
+					<label class="rp-check">
+						<input type="checkbox" name="assessIncidents" <?php if ($policy->assessIncidents) { ?>checked<?php } ?>>
+						<span><?php p($l->t('Profile activity and verify new structured files and exact copies')); ?></span>
+					</label>
+					<p class="rp-sub"><?php p($l->t('Compare two home file samples with account and group history. At the upload limit, administrator reports can compare similar files of any size and ambiguous extension with one older account file. After the allowance, up to two new files can pass a full content check across direct uploads, chunk assemblies and bulk parts combined. Primary S3 storage supports direct and chunked verification up to 64 MiB. Small structured files, exact text copies and numeric tables can qualify. All attempts count toward the hard limit. Inconclusive cases stay blocked. Alerts omit file names and paths.')); ?></p>
 				</fieldset>
 			</div>
 

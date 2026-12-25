@@ -3,8 +3,8 @@
 **Free, open source ransomware protection for Nextcloud 35 by [Nebulas Software](https://nebulas-software.com/).**
 
 Detect bursts of overwrites, deletions and renames even when file names and extensions
-look ordinary. Block the change that reaches a limit, pause further changes for that
-account and alert administrators. Files stay readable.
+look ordinary. Stop repeated uploads with ambiguous extensions across sync retries
+while ordinary uploads continue. Nextcloud alerts administrators and keeps files readable.
 
 > **Development version** · The [request to take over maintenance](https://github.com/nextcloud/ransomware_protection/issues/144#issuecomment-8023286423)
 > of the [original app](https://apps.nextcloud.com/apps/ransomware_protection) is pending.
@@ -31,9 +31,18 @@ each account across clients.
 | A project contains `composer.lock`, `Cargo.lock` or `yarn.lock` | These exact names skip file name checks. They still count toward activity limits and respect active pauses. |
 | A user writes three other distinct paths ending in `.lock` in 30 minutes, with the `.lock` rule enabled | The first two are allowed. The third is refused. The allowance is shared across enabled ambiguous suffixes. |
 | An upload ends in `.akira` or a file is named `YOUR_FILES_ARE_LOCKED.txt` | The first write is refused. Nextcloud notifies the user on the first block. |
-| A client retries the same path | The retry uses no additional allowance and adds no new name match. |
-| Five distinct paths match within 30 minutes | Allowed ambiguous matches also count. The fifth write is refused and changes pause for 60 minutes. Administrators and the user receive a notification. |
+| A client retries the same new path | The path counts once. Retries refresh its upload timestamp. |
+| A user attempts five distinct new uploads with enabled ambiguous extensions within 30 minutes | The first two count toward the five. The fifth triggers an alert and restricts this user's new ambiguous uploads until an administrator clears the restriction. Ordinary uploads and allowed names can continue. |
+| Five other or mixed name matches reach the limit within 30 minutes | The fifth write is refused. Changes pause for 60 minutes. Administrators and the user receive a notification. |
 | A user downloads a file during a pause | Reading stays available. Other accounts can continue working. |
+
+For example, if a client syncs 100 new `.lock` files with that rule enabled, the first
+two can reach storage. The third and fourth are refused. The fifth triggers the
+restriction. Retrying the remaining 98 after an hour or a week still fails. A batch
+of photos and exact allowed names such as `composer.lock` can still sync. For a
+legitimate import, review the files and add only the necessary exact names to
+**Allowed file names**. Batches that stay below the detection threshold in every
+rolling window can go undetected.
 
 Each activity has its own rolling window. For example, 30 overwrites and 20 deletions
 stay below both default limits. A move counts the source as a rename. If it replaces
@@ -58,15 +67,18 @@ See [responding to an alert](SECURITY.md).
 Open **Administration settings → Ransomware protection**. Changes apply across the instance.
 
 1. Choose **Block matches** to enforce the limits. Use **Monitor only** to assess normal
-   batch jobs first. Monitoring allows changes even during a pause, logs matches and
-   can alert administrators once per activity window. Monitored edits cannot trigger
-   a later pause when you switch back to blocking.
+   batch jobs first. Monitoring allows changes even during a pause or restriction,
+   logs matches and can alert administrators once per activity window. Switching
+   back to blocking enforces existing restrictions again. Monitored uploads and edits
+   do not count toward new restrictions or pauses in blocking mode.
 2. Under **File activity per user**, set each count to 1–250 files and each window to
    1–1,440 minutes. Set a count to 0 to disable that check. Large imports, cleanups
    and reorganizations can trigger a limit if they change existing files.
 3. Choose a shared pause duration of 1–1,440 minutes and who receives notifications.
-   Turning off **Pause for repeated name matches** leaves individual name blocking and
-   file activity limits enabled. Existing pauses run until cleared or expired.
+   **Detect repeated name matches** uses the same limit (1–100 distinct paths) and
+   name match window (1–1,440 minutes) for new ambiguous uploads and other matches.
+   Turning it off prevents new upload restrictions and name-based pauses. Existing
+   restrictions, single-name rules and separate file activity limits still apply.
 4. Under **Custom rules**, paste literal suffixes such as `.team.seal` or exact note names,
    one per line. Matching ignores case. Each list accepts up to 1,000 entries. Wildcards
    and administrator-supplied regular expressions are unsupported.
@@ -86,22 +98,26 @@ Open **Administration settings → Ransomware protection**. Changes apply across
    checks names only. It neither uploads a file nor records activity.
 
 Users can see their protection status under **Personal settings → Security**.
-Only administrators can lift a pause early. From the Nextcloud directory, replace
+Only administrators can release restricted uploads or lift a pause early. From the Nextcloud directory, replace
 `alice` with the affected user ID and run the appropriate command as the web server user.
 
 ```sh
 # Pause changes for the configured duration
 php occ ransomware_protection:block alice
 
-# Clear the pause, recent name matches and activity windows after investigating
+# Release only new ambiguous uploads after investigating. Other limits still apply.
+php occ ransomware_protection:block alice --clear-uploads
+
+# Clear all restrictions, recent name matches and activity windows after investigating
 php occ ransomware_protection:block alice --clear
 ```
 
 ### Privacy and upgrades
 
-The app has no subscription, analytics or remote rule service. It stores short-lived
-account, file ID and path fingerprints with timestamps. An hourly Nextcloud job removes
-expired records. Administrator activity alerts identify the account, operation, limit,
+The app has no subscription, analytics or remote rule service. It stores file ID and
+path fingerprints with timestamps. An hourly Nextcloud job removes expired activity.
+For restricted uploads the account fingerprint and restriction flag persist until
+administrator release or account deletion. Administrator activity alerts identify the account, operation, limit,
 window and any pause duration. Alerts omit file names and paths.
 Normal server logs and notification delivery follow your Nextcloud settings.
 
@@ -118,7 +134,7 @@ and Python 3.11 or newer. Run these commands from the repository root.
 
 ```sh
 python3 scripts/package.py
-tar -xzf build/ransomware_protection-2.1.0-unsigned.tar.gz -C /path/to/nextcloud/apps
+tar -xzf build/ransomware_protection-2.2.0-unsigned.tar.gz -C /path/to/nextcloud/apps
 php /path/to/nextcloud/occ app:enable ransomware_protection
 ```
 

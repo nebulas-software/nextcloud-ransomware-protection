@@ -159,7 +159,7 @@ $policy = $_['policy'];
 							<input type="checkbox" name="autoPause" role="switch" <?php if ($policy->threshold > 0) { ?>checked<?php } ?>>
 						</label>
 					</legend>
-					<p class="rp-sub"><?php p($l->t('New uploads with ambiguous extensions count even when allowed. At the limit, block only these uploads until administrator review. Ordinary uploads and allowed names can continue. Other repeated matches pause all changes temporarily.')); ?></p>
+					<p class="rp-sub"><?php p($l->t('New uploads with ambiguous extensions count toward the limit, even within the allowance. At the limit, only these uploads stop until an administrator clears the restriction. Ordinary uploads and allowed names can continue. Other repeated matches trigger a temporary pause.')); ?></p>
 					<label class="rp-duration"><?php p($l->t('Distinct paths in the name match window')); ?>
 						<input name="threshold" type="number" required min="1" max="100" value="<?php p($policy->threshold ?: 5); ?>">
 					</label>

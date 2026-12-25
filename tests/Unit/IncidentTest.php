@@ -99,6 +99,19 @@ final class IncidentTest extends TestCase {
 		self::assertFalse($retry->permits('one'));
 	}
 
+	public function testSwitchingModesOrTurningOffDetectionDoesNotReleaseAnExistingRestriction(): void {
+		$state = (new Incident())->observe('first', 1, new Policy(threshold: 1), ambiguous: true, newUpload: true);
+		self::assertTrue($state->uploadsRestricted);
+		$state = Incident::restore($state->encode(), 0, $state->uploadsRestricted);
+		$observed = $state->observe('second', 2, new Policy(mode: 'monitor'), ambiguous: true, newUpload: true);
+		self::assertTrue($observed->uploadsRestricted);
+		$after = $observed->observe('third', 86402, new Policy(threshold: 0), ambiguous: true, newUpload: true);
+		self::assertTrue($after->uploadsRestricted);
+		self::assertFalse($after->permits('third'));
+		self::assertFalse($after->held(86402));
+		self::assertSame([], $after->alerts);
+	}
+
 	public function testMonitorReportsAmbiguousUploadsOnceWithoutEnforcingOrCarryingThemIntoBlockMode(): void {
 		$monitor = new Policy(mode: 'monitor', threshold: 2);
 		$first = (new Incident())->observe('first', 10, $monitor, ambiguous: true, newUpload: true);

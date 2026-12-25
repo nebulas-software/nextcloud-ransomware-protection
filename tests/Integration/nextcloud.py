@@ -172,6 +172,7 @@ def test_settings():
     client, page = session("admin", "/settings/admin/" + APP)
     assert "Nebulas Software" in page and ".legacy" in page
     assert 'name="allowedNames"' in page and "composer.lock" in page and 'name="nameAllowance"' in page
+    assert "Detect repeated name matches" in page and "ransomware_protection:block alice --clear-uploads" in page
     assert 'href="https://nebulas-software.com/en/docs/nextcloud-ransomware-protection/#configure"' in page
     for operation in ("overwrite", "delete", "rename"):
         assert f'name="{operation}Threshold"' in page and f'name="{operation}Window"' in page
@@ -308,6 +309,8 @@ def test_ambiguous_upload_burst():
     assert len(incident) == 1 and "ambiguous" in incident[0]["subject"].lower(), incident
     assert "private-" not in json.dumps(incident)
     assert any("ambiguous" in n["subject"].lower() for n in alerts("other"))
+    occ("ransomware_protection:block", "other")
+    other_file("PUT", "paused-before-expiry.txt", 403, b"paused")
     occ("app:disable", APP)
     occ("app:enable", APP)
     # Run the real expiry job past every temporary window in this disposable server.
@@ -420,11 +423,14 @@ def test_deletions():
 
 def test_allowed_names_still_count_as_overwrites():
     clear_activity()
+    other_file("PUT", "first-burst.lock", 201, b"first")
+    other_file("PUT", "second-burst.lock", 403, b"restricted")
     names = ["composer.lock", "Yarn.lock", "custom.studio"]
     for name in names:
         other_file("PUT", name, 201, b"manifest")
     for name in names[:2]:
         other_file("PUT", name, 204, b"update")
+    occ("ransomware_protection:block", "other", "--clear-uploads")
     other_file("PUT", names[2], 403, b"update")
     assert other_file("GET", names[2], 200) == b"manifest"
     other_file("PUT", "cargo.lock", 403, b"paused")
@@ -515,6 +521,19 @@ def test_activity_settings():
     for i in range(2, 4):
         other_file("PUT", f"private-bulk-{i}", 204, b"allowed")
     assert reports == activity_alert("Overwrites", 2, 4, monitor=True)
+    configure({**policy(overwrite=0), "threshold": 3})
+    for i in range(3):
+        other_file("PUT", f"new-{i}.lock", 201 if i < 2 else 403, b"new")
+    # A restriction applies only to new destinations, even with overwrite detection disabled.
+    result = bulk(["new-3.lock", "private-monitored-0.lock"], "other")
+    assert result["new-3.lock"]["error"] and not result["private-monitored-0.lock"]["error"], result
+    upload = "/remote.php/dav/uploads/other/replace-lock"
+    dest = f"http://127.0.0.1:{PORT}{OTHER}private-monitored-1.lock"
+    request("MKCOL", upload, 201, user="other", Destination=dest)
+    request("PUT", upload + "/00001", 201, b"part", user="other", Destination=dest)
+    request("MOVE", upload + "/.file", 204, user="other", Destination=dest, **{"OC-Total-Length": "4"})
+    assert other_file("GET", "private-monitored-1.lock", 200) == b"part"
+    clear_activity()
     configure({**policy(overwrite=0, delete=1), "threshold": 0, "nameAllowance": 0, "notifyAdmins": False})
     for i in range(4):
         other_file("PUT", f"private-bulk-{i}", 204, b"allowed")

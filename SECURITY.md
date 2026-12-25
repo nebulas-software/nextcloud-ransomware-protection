@@ -21,9 +21,15 @@ Investigate changes outside authenticated Files WebDAV too. The checks count dis
 file identities in rolling windows. They cannot establish intent, identify every
 slow or small incident, or guarantee a complete count of files in a folder operation.
 
-A pause is temporary and expires automatically. Administrators can pause writes for a
-specific user again with `occ ransomware_protection:block <user-id>`. If compromise is
-suspected, follow your incident response process and restrict access independently of
-this app. Once the device and account are safe, use
-`occ ransomware_protection:block <user-id> --clear` to clear the pause and reset the
-account's recent activity.
+A restriction on **new uploads with ambiguous extensions** lasts until an administrator
+clears it, even if the client retries days later. Ordinary uploads, exact allowed names
+and reads remain available unless another rule intervenes. Check the first files that
+passed under the allowance. After review, use
+`occ ransomware_protection:block <user-id> --clear-uploads` to lift only this restriction.
+Review the pending batch before resuming sync. A new burst can trigger it again.
+
+A pause on **all file changes** expires automatically. Administrators can pause writes
+again with `occ ransomware_protection:block <user-id>`. If compromise is suspected,
+follow your incident response process and restrict access independently of this app.
+Once the device and account are safe, `occ ransomware_protection:block <user-id> --clear`
+clears both restrictions and resets the account's recent activity.

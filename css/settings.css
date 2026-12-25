@@ -140,6 +140,16 @@
 	padding-block-start: 22px;
 	border-top: 1px solid var(--rp-line);
 }
+#rp-settings .rp-group code {
+	display: block;
+	margin-block-start: 8px;
+	padding: 10px 12px;
+	border-radius: 8px;
+	background-color: var(--rp-soft);
+	font-size: .86em;
+	overflow-wrap: anywhere;
+	user-select: all;
+}
 #rp-settings .rp-switch { justify-content: space-between; gap: 12px; font-size: inherit; font-weight: inherit; }
 #rp-settings input:is([type=checkbox], [type=radio]) {
 	appearance: auto;

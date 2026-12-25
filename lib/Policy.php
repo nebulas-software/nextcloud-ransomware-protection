@@ -23,7 +23,7 @@ final readonly class Policy {
 		'delete' => ['threshold' => 50, 'windowMinutes' => 5],
 		'rename' => ['threshold' => 50, 'windowMinutes' => 5],
 	];
-	// Bound the size of the three fingerprint windows in the per-account record.
+	// Leave room in the per-account record for name matches and new upload fingerprints.
 	public const MAX_ACTIVITY_THRESHOLD = 250;
 
 	public function __construct(

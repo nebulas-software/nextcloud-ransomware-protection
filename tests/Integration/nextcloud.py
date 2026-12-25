@@ -285,6 +285,82 @@ def test_filename_allowance():
     clear_activity()
 
 
+def test_ambiguous_upload_burst():
+    clear_activity()
+    other_file("PUT", "private-first.lock", 201, b"first")
+    other_file("PUT", "private-first.lock", 204, b"retry")
+    other_file("PUT", "private-second.lock", 201, b"second", legacy=True)
+    other_file("PUT", "private-third.lock", 403, b"third")
+    for _ in range(3):
+        other_file("PUT", "private-third.lock", 403, b"retry", legacy=True)
+    fourth = "private-fourth.lock"
+    assert bulk([fourth], "other")[fourth]["error"]
+    before = alerts()
+    upload = "/remote.php/dav/uploads/other/ambiguous-batch"
+    dest = f"http://127.0.0.1:{PORT}{OTHER}private-fifth.lock"
+    request("MKCOL", upload, 201, user="other", Destination=dest)
+    request("PUT", upload + "/00001", 201, b"part", user="other", Destination=dest)
+    request("MOVE", upload + "/.file", 403, user="other", Destination=dest, **{"OC-Total-Length": "4"})
+    other_file("GET", "private-fifth.lock", 404)
+    request("DELETE", upload, 204, user="other")
+    notices = alerts()
+    incident = [n for n in notices if n not in before and "other" in n["subject"]]
+    assert len(incident) == 1 and "ambiguous" in incident[0]["subject"].lower(), incident
+    assert "private-" not in json.dumps(incident)
+    assert any("ambiguous" in n["subject"].lower() for n in alerts("other"))
+    occ("app:disable", APP)
+    occ("app:enable", APP)
+    # Run the real expiry job past every temporary window in this disposable server.
+    subprocess.run(["php", "-r", r"""
+        define("OC_CONSOLE", true);
+        require "lib/base.php";
+        \OCP\Server::get(\OCA\RansomwareProtection\IncidentStore::class)->expire(time() + 86400);
+    """], check=True)
+    normal = [f"photo-{i}.jpg" for i in range(100)] + ["COMPOSER.LOCK", "Cargo.lock"]
+    blocked = [f"private-retry-{i}.lock" for i in range(100)]
+    result = bulk(blocked + normal, "other")
+    assert all(result[name]["error"] for name in blocked)
+    assert all(not result[name]["error"] for name in normal)
+    assert alerts() == notices, "Retries must not send more administrator alerts"
+    other_file("PUT", "private-third.lock", 403, b"again")
+    other_file("PUT", "another.txt", 201, b"safe")
+    other_file("PUT", "new-project.lock", 403, b"test", legacy=True)
+    other_file("GET", "private-retry-99.lock", 404)
+    request("PUT", FILES + "other-account.lock", 201, b"ok")
+    _, personal = session("other", "/settings/user/security")
+    assert "New uploads with ambiguous" in personal
+    occ("ransomware_protection:block", "other")
+    occ("ransomware_protection:block", "other", "--clear-uploads")
+    other_file("PUT", "paused-after-review.txt", 403, b"still paused")
+    clear_activity()
+    other_file("PUT", "private-third.lock", 201, b"reviewed")
+    clear_activity()
+
+
+def test_concurrent_ambiguous_uploads():
+    clear_activity()
+    names = [f"burst-{n}.lock" for n in range(6)]
+    assert sorted(parallel_puts(names)) == [201, 201, 403, 403, 403, 403]
+    other_file("PUT", "ordinary-after-burst.txt", 201, b"safe")
+    other_file("PUT", "another-burst.lock", 403, b"retry")
+    occ("ransomware_protection:block", "other", "--clear-uploads")
+    other_file("PUT", "another-burst.lock", 201, b"reviewed")
+    clear_activity()
+
+
+def test_recreated_user_does_not_inherit_upload_restrictions():
+    user = "disposable"
+    add = ["php", "occ", "user:add", "--password-from-env", user]
+    subprocess.run(add, check=True, env={**os.environ, "OC_PASS": PASSWORD})
+    for i in range(5):
+        request("PUT", f"/remote.php/dav/files/{user}/private-{i}.lock",
+                201 if i < 2 else 403, b"sample", user=user)
+    occ("user:delete", user)
+    subprocess.run(add, check=True, env={**os.environ, "OC_PASS": PASSWORD})
+    request("PUT", f"/remote.php/dav/files/{user}/fresh.lock", 201, b"ok", user=user)
+    occ("user:delete", user)
+
+
 def test_parallel_overwrites():
     clear_activity()
     names = [f"private-parallel-{i}" for i in range(4)]
@@ -429,6 +505,11 @@ def test_activity_settings():
 
     configure(policy("monitor", overwrite=2))
     for i in range(2):
+        other_file("PUT", f"private-monitored-{i}.lock", 201, b"allowed")
+    reports = activity_alert("New uploads with ambiguous extensions", 2, 30, monitor=True)
+    other_file("PUT", "private-monitored-2.lock", 201, b"allowed")
+    assert reports == activity_alert("New uploads with ambiguous extensions", 2, 30, monitor=True)
+    for i in range(2):
         other_file("PUT", f"private-bulk-{i}", 204, b"allowed")
     reports = activity_alert("Overwrites", 2, 4, monitor=True)
     for i in range(2, 4):
@@ -505,7 +586,9 @@ def test_localized_manual():
 
 def run():
     try:
-        for test in (test_files, test_bulk, test_chunks, test_notifications, test_filename_allowance, test_settings,
+        for test in (test_files, test_bulk, test_chunks, test_notifications, test_filename_allowance,
+                     test_ambiguous_upload_burst, test_concurrent_ambiguous_uploads,
+                     test_recreated_user_does_not_inherit_upload_restrictions, test_settings,
                      test_admin_alert_and_persistence, test_parallel_overwrites, test_overwrites, test_deletions,
                      test_allowed_names_still_count_as_overwrites, test_folder_names, test_folder_replacement,
                      test_renames, test_replacements_and_bulk,

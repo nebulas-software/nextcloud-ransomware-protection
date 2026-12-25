@@ -12,6 +12,107 @@ use OCA\RansomwareProtection\Policy;
 use PHPUnit\Framework\TestCase;
 
 final class IncidentTest extends TestCase {
+	public function testBatchRetriesDoNotRefillTheUploadAllowanceOrPauseOtherWrites(): void {
+		$policy = new Policy();
+		$state = new Incident();
+		$pending = range(1, 100);
+		$alerts = [];
+		foreach ([100, 3701, 7302, 90000] as $now) {
+			foreach ($pending as $key => $id) {
+				$path = "private/$id.lock";
+				$state = $state->observe($path, $now, $policy, ambiguous: true, newUpload: true);
+				self::assertFalse($state->held($now), 'An ambiguous upload must not pause ordinary writes');
+				if ($state->permits($path)) {
+					unset($pending[$key]);
+				}
+				array_push($alerts, ...$state->alerts);
+				self::assertStringNotContainsString('private', $state->encode());
+				$state = Incident::restore($state->encode(), $state->until, $state->uploadsRestricted);
+			}
+			self::assertSame(range(3, 100), array_values($pending));
+			self::assertTrue($state->uploadsRestricted);
+		}
+		self::assertSame(['filename', 'filename', 'uploads'], $alerts);
+	}
+
+	public function testRetriesOfTheSameNewPathDoNotTurnASmallBatchIntoABurst(): void {
+		$policy = new Policy();
+		$state = new Incident();
+		foreach (range(1, 100) as $i) {
+			$state = $state->observe('one.lock', $i, $policy, ambiguous: true, newUpload: true);
+			self::assertTrue($state->permits('one.lock'));
+			self::assertSame([], $state->alerts);
+		}
+		$state = $state->observe('two.lock', 101, $policy, ambiguous: true, newUpload: true);
+		self::assertTrue($state->permits('two.lock'));
+		$state = $state->observe('three.lock', 102, $policy, ambiguous: true, newUpload: true);
+		self::assertFalse($state->permits('three.lock'));
+		self::assertFalse($state->held(102));
+		self::assertFalse($state->uploadsRestricted);
+	}
+
+	public function testUploadLimitUsesTheConfiguredWindowAndCountsAllowedMatches(): void {
+		$policy = new Policy(threshold: 3, windowMinutes: 1);
+		$state = new Incident();
+		foreach (['before' => 10, 'first' => 70, 'second' => 71] as $path => $time) {
+			$state = $state->observe($path, $time, $policy, ambiguous: true, newUpload: true);
+			self::assertTrue($state->permits($path));
+			self::assertFalse($state->uploadsRestricted);
+		}
+		$burst = $state->observe('third', 72, $policy, ambiguous: true, newUpload: true);
+		self::assertSame(['uploads'], $burst->alerts);
+		self::assertTrue($burst->uploadsRestricted);
+		self::assertFalse($burst->held(72));
+		self::assertFalse($burst->permits('first'));
+		self::assertFalse($burst->permits('third'));
+	}
+
+	public function testOnlyNewAmbiguousDestinationsTriggerTheUploadRestriction(): void {
+		$policy = new Policy(threshold: 2);
+		$first = (new Incident())->observe('one', 1, $policy, ambiguous: true, newUpload: true);
+		foreach ([[false, true], [true, false]] as [$ambiguous, $newUpload]) {
+			$second = $first->observe('two', 2, $policy, ambiguous: $ambiguous, newUpload: $newUpload);
+			self::assertFalse($second->uploadsRestricted);
+			self::assertTrue($second->held(2), 'Mixed name matches must retain the normal pause');
+		}
+		$off = new Policy(threshold: 0);
+		$state = new Incident();
+		foreach (range(1, 100) as $i) {
+			$state = $state->observe((string)$i, $i, $off, ambiguous: true, newUpload: true);
+		}
+		self::assertFalse($state->uploadsRestricted);
+		self::assertSame([], $state->activity);
+	}
+
+	public function testUploadRestrictionPreservesOtherActivityAndOutlastsAnIndependentPause(): void {
+		$policy = new Policy(threshold: 2, holdMinutes: 1);
+		$state = (new Incident())->observe(null, 10, $policy, ['delete' => array_map('strval', range(1, 49))]);
+		$state = $state->observe('one', 11, $policy, ambiguous: true, newUpload: true);
+		$state = $state->observe('two', 12, $policy, ambiguous: true, newUpload: true);
+		self::assertCount(49, $state->activity['delete']['files']);
+		$paused = $state->observe(null, 13, $policy, ['delete' => ['last']]);
+		self::assertTrue($paused->held(13));
+		self::assertSame(['delete'], $paused->alerts);
+		self::assertTrue($paused->uploadsRestricted);
+		$retry = $paused->observe('one', 73, $policy, ambiguous: true, newUpload: true);
+		self::assertFalse($retry->held(73));
+		self::assertFalse($retry->permits('one'));
+	}
+
+	public function testMonitorReportsAmbiguousUploadsOnceWithoutEnforcingOrCarryingThemIntoBlockMode(): void {
+		$monitor = new Policy(mode: 'monitor', threshold: 2);
+		$first = (new Incident())->observe('first', 10, $monitor, ambiguous: true, newUpload: true);
+		$second = $first->observe('second', 11, $monitor, ambiguous: true, newUpload: true);
+		self::assertSame(['uploads'], $second->alerts);
+		self::assertFalse($second->uploadsRestricted);
+		self::assertFalse($second->held(11));
+		$restored = Incident::restore($second->encode(), 0);
+		self::assertSame([], $restored->observe('third', 12, $monitor, ambiguous: true, newUpload: true)->alerts);
+		$blocking = $restored->observe('fourth', 13, new Policy(threshold: 2), ambiguous: true, newUpload: true);
+		self::assertTrue($blocking->permits('fourth'));
+		self::assertFalse($blocking->uploadsRestricted);
+	}
+
 	public function testHoldStartsOnTheFifthDistinctPathNotTheSeventh(): void {
 		$policy = new Policy();
 		$incident = new Incident();

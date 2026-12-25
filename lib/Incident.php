@@ -20,13 +20,15 @@ final readonly class Incident {
 		public array $activity = [],
 		public array $alerts = [],
 		private array $permitted = [],
+		public bool $uploadsRestricted = false,
 	) {
 	}
 
-	public static function restore(string $payload, int $until): self {
+	public static function restore(string $payload, int $until, bool $uploadsRestricted = false): self {
 		$data = json_decode($payload, true, flags: JSON_THROW_ON_ERROR);
 		// Older rows may contain only a flat map of filename strikes.
-		return new self($data['strikes'] ?? $data, $until, $data['activity'] ?? [], permitted: $data['permitted'] ?? []);
+		return new self($data['strikes'] ?? $data, $until, $data['activity'] ?? [],
+			permitted: $data['permitted'] ?? [], uploadsRestricted: $uploadsRestricted);
 	}
 
 	public function encode(): string {
@@ -55,12 +57,43 @@ final readonly class Incident {
 	 * @param ?string $path Account-scoped path of a filename rule match.
 	 * @param array<string, list<string>> $changes Account-scoped file identities per operation.
 	 */
-	public function observe(?string $path, int $now, Policy $policy, array $changes = [], bool $ambiguous = false): self {
+	public function observe(
+		?string $path,
+		int $now,
+		Policy $policy,
+		array $changes = [],
+		bool $ambiguous = false,
+		bool $newUpload = false,
+	): self {
 		$blocking = $policy->mode === 'block';
-		if ($blocking && $this->held($now)) {
+		$upload = $newUpload && $ambiguous && $path !== null;
+		if ($blocking && ($this->held($now) || ($upload && $this->uploadsRestricted))) {
 			return $this;
 		}
+		// Count permitted and refused uploads before applying the general name limit.
+		if ($upload) {
+			$changes['uploads'] = [$path];
+		}
 		$alerts = [];
+		$activity = [];
+		foreach ($policy->activityLimits() as $operation => $limit) {
+			$previous = $this->activity[$operation] ?? null;
+			$window = self::advance($previous, $changes[$operation] ?? [], $now, $policy->mode, $limit);
+			if ($window === null) {
+				continue;
+			}
+			if ($window !== $previous && $window['reported']) {
+				if ($blocking) {
+					if ($operation === 'uploads') {
+						return new self(activity: $activity, alerts: ['uploads'], uploadsRestricted: true);
+					}
+					return $this->pause($now, $policy, $operation);
+				}
+				$alerts[] = $operation;
+			}
+			$activity[$operation] = $window;
+		}
+
 		$start = $now - $policy->windowMinutes * 60;
 		$inWindow = static fn (int $time): bool => $time > $start;
 		$recent = array_filter($this->strikes, $inWindow);
@@ -79,31 +112,19 @@ final readonly class Incident {
 				}
 				// An allowed path still counts toward the existing account pause.
 				if ($policy->threshold > 0 && count($recent) + count($permitted) >= $policy->threshold) {
-					return new self(until: $now + $policy->holdMinutes * 60, alerts: ['filename']);
+					return $this->pause($now, $policy, 'filename');
 				}
 			}
-		}
-
-		$activity = [];
-		foreach (Policy::ACTIVITY_DEFAULTS as $operation => $_) {
-			$previous = $this->activity[$operation] ?? null;
-			$window = self::advance($previous, $changes[$operation] ?? [], $now, $policy->mode, $policy->activity[$operation]);
-			if ($window === null) {
-				continue;
-			}
-			if ($window !== $previous && $window['reported']) {
-				if ($blocking) {
-					return new self(until: $now + $policy->holdMinutes * 60, alerts: [$operation]);
-				}
-				$alerts[] = $operation;
-			}
-			$activity[$operation] = $window;
 		}
 
 		if ($this->strikes === $recent && $this->permitted === $permitted && $this->activity === $activity) {
 			return $this;
 		}
-		return new self($recent, $this->held($now) ? $this->until : 0, $activity, $alerts, $permitted);
+		return new self($recent, $this->held($now) ? $this->until : 0, $activity, $alerts, $permitted, $this->uploadsRestricted);
+	}
+
+	private function pause(int $now, Policy $policy, string $signal): self {
+		return new self(until: $now + $policy->holdMinutes * 60, alerts: [$signal], uploadsRestricted: $this->uploadsRestricted);
 	}
 
 	/** @param list<string> $changes */

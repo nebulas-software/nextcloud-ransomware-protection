@@ -31,7 +31,7 @@ final class Guard {
 	}
 
 	/** @param array<string, string> $targets Existing paths to check independently of name rules. */
-	public function denial(?string $destination, array $targets = []): ?string {
+	public function denial(?string $destination, array $targets = [], bool $upload = false): ?string {
 		$uid = $this->session->getUser()?->getUID();
 		if ($uid === null) {
 			return null;
@@ -50,12 +50,14 @@ final class Guard {
 		}
 
 		try {
-			$changes = $this->activity->identify($uid, $targets, $policy);
-			$path = $blocking && $match !== null ? $uid . "\0" . $destination : null;
+			$ambiguous = $match['ambiguous'] ?? false;
+			$changes = $this->activity->identify($uid, $targets, $policy, $upload && $ambiguous);
+			$newUpload = $upload && $ambiguous && !isset($changes['overwrite']);
+			$path = ($blocking || $newUpload) && $match !== null ? $uid . "\0" . $destination : null;
 			if (!$changes && $path === null) {
 				return $blocking && $this->incidents->held($uid, $now) ? $this->paused() : null;
 			}
-			$incident = $this->incidents->record($uid, $path, $now, $policy, $changes, $match['ambiguous'] ?? false);
+			$incident = $this->incidents->record($uid, $path, $now, $policy, $changes, $ambiguous, $newUpload);
 		} catch (Throwable $error) {
 			$this->logger->error('Could not check ransomware protection limits.', [
 				'app' => Application::ID, 'error' => $error::class,
@@ -77,7 +79,10 @@ final class Guard {
 		if ($blocking && $incident->held($now)) {
 			return $this->paused();
 		}
-		if ($path !== null && !$incident->permits($path)) {
+		if ($blocking && $newUpload && $incident->uploadsRestricted) {
+			return $this->l10n->t('New uploads with ambiguous file extensions are restricted. Contact your administrator.');
+		}
+		if ($blocking && $path !== null && !$incident->permits($path)) {
 			return $this->l10n->t('Ransomware protection blocked this file name. Check your device before retrying.');
 		}
 		return null;

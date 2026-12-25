@@ -73,18 +73,17 @@
 
 		function refresh() {
 			const monitor = fields.mode.value === 'monitor'
-			fields.autoPause.disabled = monitor
-			const pauseForNames = fields.autoPause.checked && !monitor
-			disableNumber(fields.threshold, !pauseForNames)
+			const trackNames = fields.autoPause.checked
+			disableNumber(fields.threshold, !trackNames)
 			disableNumber(fields.nameAllowance, monitor)
-			disableNumber(fields.windowMinutes, monitor || (!pauseForNames && fields.nameAllowance.valueAsNumber === 0))
+			disableNumber(fields.windowMinutes, !trackNames && (monitor || fields.nameAllowance.valueAsNumber === 0))
 			const activity = operations.some(operation => fields[operation + 'Threshold'].valueAsNumber > 0)
 			for (const operation of operations) {
 				disableNumber(fields[operation + 'Window'], fields[operation + 'Threshold'].valueAsNumber === 0)
 			}
-			disableNumber(fields.holdMinutes, monitor || (!pauseForNames && !activity))
+			disableNumber(fields.holdMinutes, monitor || (!trackNames && !activity))
 			fields.notify.disabled = monitor
-			fields.notifyAdmins.disabled = !pauseForNames && !activity
+			fields.notifyAdmins.disabled = !trackNames && !activity
 			const dirty = JSON.stringify(policy()) !== saved
 			save.disabled = !dirty || pending
 			discard.hidden = !dirty

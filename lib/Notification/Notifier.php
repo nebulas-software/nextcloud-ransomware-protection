@@ -37,6 +37,8 @@ final readonly class Notifier implements INotifier {
 			'blocked' => $l->t('Ransomware protection blocked a suspicious file name'),
 			'paused' => $l->t('Ransomware protection paused your file changes for %s', [$duration]),
 			'admin' => $l->t('Ransomware protection paused file changes for %1$s for %2$s', [$params['uid'], $duration]),
+			'uploads' => $l->t('New uploads with ambiguous file extensions are restricted'),
+			'admin_uploads' => $l->t('New uploads with ambiguous file extensions are restricted for %s', [$params['uid']]),
 			'monitor' => $l->t('Ransomware protection detected unusual activity for %s in monitor mode', [$params['uid']]),
 			default => throw new UnknownNotificationException(),
 		};
@@ -49,9 +51,13 @@ final readonly class Notifier implements INotifier {
 				'overwrite' => $l->t('Overwrites reached the limit of %1$s in %2$s.', $limit),
 				'delete' => $l->t('Deletions reached the limit of %1$s in %2$s.', $limit),
 				'rename' => $l->t('Renames and moves reached the limit of %1$s in %2$s.', $limit),
+				'uploads' => $l->t('New uploads with ambiguous extensions reached the limit of %1$s in %2$s.', $limit),
 				default => throw new UnknownNotificationException(),
 			};
 			$message .= ' ' . $l->t('Check the affected device and confirm the changes were intentional.');
+			if ($params['operation'] === 'uploads' && $notification->getSubject() !== 'monitor') {
+				$message .= ' ' . $l->t('An administrator must clear this restriction. Ordinary uploads and allowed names remain available.');
+			}
 		} else {
 			$message = $notification->getSubject() === 'admin'
 				? $l->t('Several distinct file names matched ransomware rules. Check the affected device with the user before resuming sync.')

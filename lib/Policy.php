@@ -62,6 +62,11 @@ final readonly class Policy {
 		}
 	}
 
+	/** @return array<string, array{threshold: int, windowMinutes: int}> */
+	public function activityLimits(): array {
+		return $this->activity + ['uploads' => ['threshold' => $this->threshold, 'windowMinutes' => $this->windowMinutes]];
+	}
+
 	public static function fromArray(array $values): self {
 		if (array_diff_key($values, get_object_vars(new self())) !== []) {
 			throw new InvalidArgumentException('Unknown setting.');

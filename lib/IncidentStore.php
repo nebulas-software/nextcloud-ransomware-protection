@@ -28,8 +28,26 @@ final readonly class IncidentStore {
 		return (int)$until > $now;
 	}
 
+	public function uploadsRestricted(string $uid): bool {
+		$qb = $this->db->getQueryBuilder();
+		$result = $qb->select('uploads_restricted')->from(self::TABLE)
+			->where($qb->expr()->eq('account', $qb->createNamedParameter(hash('sha256', $uid))))
+			->executeQuery();
+		$restricted = $result->fetchOne();
+		$result->closeCursor();
+		return (bool)$restricted;
+	}
+
 	/** @param array<string, list<string>> $changes Existing file identities by operation. */
-	public function record(string $uid, ?string $scopedPath, int $now, Policy $policy, array $changes, bool $ambiguous = false): Incident {
+	public function record(
+		string $uid,
+		?string $scopedPath,
+		int $now,
+		Policy $policy,
+		array $changes,
+		bool $ambiguous = false,
+		bool $newUpload = false,
+	): Incident {
 		$account = hash('sha256', $uid);
 		foreach ($changes as $operation => $files) {
 			$changes[$operation] = array_map(static fn (string $id): string => $uid . "\0" . $id, $files);
@@ -37,15 +55,16 @@ final readonly class IncidentStore {
 		// A competing DAV request may have added a file or already started a pause.
 		for ($attempt = 0; $attempt < 8; ++$attempt) {
 			$qb = $this->db->getQueryBuilder();
-			$result = $qb->select('strikes', 'hold_until', 'expires_at', 'revision')->from(self::TABLE)
+			$result = $qb->select('strikes', 'hold_until', 'expires_at', 'uploads_restricted', 'revision')->from(self::TABLE)
 				->where($qb->expr()->eq('account', $qb->createNamedParameter($account)))
 				->executeQuery();
 			$row = $result->fetchAssociative();
 			$result->closeCursor();
+			$restricted = (bool)($row['uploads_restricted'] ?? false);
 			$current = $row && (int)$row['expires_at'] > $now
-				? Incident::restore($row['strikes'], (int)$row['hold_until'])
-				: new Incident();
-			$next = $current->observe($scopedPath, $now, $policy, $changes, $ambiguous);
+				? Incident::restore($row['strikes'], (int)$row['hold_until'], $restricted)
+				: new Incident(uploadsRestricted: $restricted);
+			$next = $current->observe($scopedPath, $now, $policy, $changes, $ambiguous, $newUpload);
 			if ($current === $next) {
 				return $current;
 			}
@@ -81,14 +100,49 @@ final readonly class IncidentStore {
 	}
 
 	public function setHold(string $uid, int $until): void {
-		$this->db->setValues(self::TABLE, ['account' => hash('sha256', $uid)],
-			$this->values(new Incident(until: $until), $until));
+		if ($until === 0) {
+			$this->clear($uid);
+			return;
+		}
+		$values = $this->values(new Incident(until: $until), $until);
+		// A manual pause must not release an existing upload restriction.
+		unset($values['uploads_restricted']);
+		$this->db->setValues(self::TABLE, ['account' => hash('sha256', $uid)], $values);
+	}
+
+	public function clear(string $uid): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete(self::TABLE)
+			->where($qb->expr()->eq('account', $qb->createNamedParameter(hash('sha256', $uid))))
+			->executeStatement();
+	}
+
+	public function clearUploads(string $uid): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update(self::TABLE)
+			->set('uploads_restricted', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT))
+			->set('revision', $qb->createNamedParameter(bin2hex(random_bytes(16))))
+			->where($qb->expr()->eq('account', $qb->createNamedParameter(hash('sha256', $uid))))
+			->executeStatement();
 	}
 
 	public function expire(int $now): void {
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete(self::TABLE)
 			->where($qb->expr()->lte('expires_at', $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('uploads_restricted', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->executeStatement();
+
+		// Drop expired fingerprints even when an administrator still needs to review the restriction.
+		$qb = $this->db->getQueryBuilder();
+		$qb->update(self::TABLE)
+			->set('hold_until', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT))
+			->set('strikes', $qb->createNamedParameter((new Incident())->encode()))
+			->set('expires_at', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT))
+			->set('revision', $qb->createNamedParameter(bin2hex(random_bytes(16))))
+			->where($qb->expr()->eq('uploads_restricted', $qb->createNamedParameter(1, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->gt('expires_at', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->lte('expires_at', $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT)))
 			->executeStatement();
 	}
 
@@ -97,6 +151,7 @@ final readonly class IncidentStore {
 			'revision' => bin2hex(random_bytes(16)),
 			'strikes' => $incident->encode(),
 			'hold_until' => $incident->until,
+			'uploads_restricted' => (int)$incident->uploadsRestricted,
 			'expires_at' => $expires,
 		];
 	}

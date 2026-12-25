@@ -31,7 +31,8 @@ final class Block extends Command {
 		$this->setName('ransomware_protection:block')
 			->setDescription('Pause WebDAV file changes for one user for the configured duration')
 			->addArgument('user-id', InputArgument::REQUIRED, 'User ID')
-			->addOption('clear', null, InputOption::VALUE_NONE, 'Clear the pause and recent matches');
+			->addOption('clear', null, InputOption::VALUE_NONE, 'Clear all restrictions, recent matches and activity')
+			->addOption('clear-uploads', null, InputOption::VALUE_NONE, 'Clear only the restriction on new uploads with ambiguous extensions');
 	}
 
 	protected function execute(InputInterface $input, OutputInterface $output): int {
@@ -40,15 +41,24 @@ final class Block extends Command {
 			$output->writeln('<error>Unknown user ID.</error>');
 			return self::INVALID;
 		}
-		$policy = $this->config->get();
 		$clear = $input->getOption('clear');
+		if ($input->getOption('clear-uploads')) {
+			if ($clear) {
+				$output->writeln('<error>Choose either --clear or --clear-uploads.</error>');
+				return self::INVALID;
+			}
+			$this->incidents->clearUploads($user->getUID());
+			$output->writeln('Restriction on new uploads with ambiguous extensions cleared.');
+			return self::SUCCESS;
+		}
+		$policy = $this->config->get();
 		if (!$clear && $policy->mode !== 'block') {
 			$output->writeln('<error>Monitor mode does not enforce pauses.</error>');
 			return self::FAILURE;
 		}
 		$until = $clear ? 0 : $this->clock->getTime() + 60 * $policy->holdMinutes;
 		$this->incidents->setHold($user->getUID(), $until);
-		$output->writeln($clear ? 'Pause and recent matches cleared.' : 'WebDAV file changes paused until ' . gmdate('c', $until));
+		$output->writeln($clear ? 'Restrictions, matches and activity cleared.' : 'WebDAV file changes paused until ' . gmdate('c', $until));
 		return self::SUCCESS;
 	}
 }

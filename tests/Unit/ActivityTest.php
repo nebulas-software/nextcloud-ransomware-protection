@@ -154,11 +154,13 @@ final class ActivityTest extends TestCase {
 			$limits[$operation] = ['threshold' => 250, 'windowMinutes' => 1440];
 			$changes[$operation] = array_map('strval', range(1, 249));
 		}
-		$policy = new Policy(threshold: 100, activity: $limits);
+		$policy = new Policy(threshold: 100, windowMinutes: 1440, activity: $limits, nameAllowance: 100);
 		$state = (new Incident())->observe(null, 1900000000, $policy, $changes);
 		foreach (range(1, 99) as $number) {
-			$state = $state->observe("entry-$number", 1900000000, $policy);
+			$state = $state->observe("entry-$number", 1900000000, $policy, ambiguous: true, newUpload: true);
 		}
+		self::assertCount(99, $state->activity['uploads']['files']);
+		self::assertTrue($state->permits('entry-99'));
 		self::assertLessThan(65536, strlen($state->encode()));
 		self::assertSame($state->activity, Incident::restore($state->encode(), 0)->activity);
 	}

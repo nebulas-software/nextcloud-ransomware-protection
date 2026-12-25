@@ -76,11 +76,11 @@ $policy = $_['policy'];
 					</label>
 					<label class="rp-check">
 						<input type="checkbox" name="notify" <?php if ($policy->notify) { ?>checked<?php } ?>>
-						<span><?php p($l->t('Notify the user on the first block and on a pause')); ?></span>
+						<span><?php p($l->t('Notify the user on the first block, an upload restriction or a pause')); ?></span>
 					</label>
 					<label class="rp-check">
 						<input type="checkbox" name="notifyAdmins" <?php if ($policy->notifyAdmins) { ?>checked<?php } ?>>
-						<span><?php p($l->t('Notify administrators of pauses and activity limits reached in monitor mode')); ?></span>
+						<span><?php p($l->t('Notify administrators of upload restrictions, pauses and limits reached in monitor mode')); ?></span>
 					</label>
 					<p class="rp-sub"><?php p($l->t('Nextcloud alerts omit file names and paths.')); ?></p>
 				</fieldset>
@@ -155,14 +155,16 @@ $policy = $_['policy'];
 				<fieldset id="rp-pause" class="rp-group">
 					<legend>
 						<label class="rp-switch">
-							<?php p($l->t('Pause for repeated name matches')); ?>
+							<?php p($l->t('Detect repeated name matches')); ?>
 							<input type="checkbox" name="autoPause" role="switch" <?php if ($policy->threshold > 0) { ?>checked<?php } ?>>
 						</label>
 					</legend>
-					<p class="rp-sub"><?php p($l->t('This uses the same time window. Ambiguous matches count even when allowed. Exact names on the allowed list never count toward a name pause.')); ?></p>
-					<label class="rp-duration"><?php p($l->t('Pause at this many distinct paths')); ?>
+					<p class="rp-sub"><?php p($l->t('New uploads with ambiguous extensions count toward the limit, even within the allowance. At the limit, only these uploads stop until an administrator clears the restriction. Ordinary uploads and allowed names can continue. Other repeated matches trigger a temporary pause.')); ?></p>
+					<label class="rp-duration"><?php p($l->t('Distinct paths in the name match window')); ?>
 						<input name="threshold" type="number" required min="1" max="100" value="<?php p($policy->threshold ?: 5); ?>">
 					</label>
+					<p class="rp-sub"><?php p($l->t('After checking the device, clear only the upload restriction with this command. Replace alice with the user ID.')); ?></p>
+					<code>php occ ransomware_protection:block alice --clear-uploads</code>
 				</fieldset>
 			</div>
 		</div>

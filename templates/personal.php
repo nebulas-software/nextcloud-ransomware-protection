@@ -10,6 +10,8 @@ declare(strict_types=1);
 	<h2><?php p($l->t('Ransomware protection')); ?></h2>
 	<?php if ($_['held']): ?>
 		<p class="warning"><?php p($l->t('WebDAV file changes are temporarily paused. You can still read your files. Stop syncing and contact your administrator to check your device.')); ?></p>
+	<?php elseif ($_['uploadsRestricted']): ?>
+		<p class="warning"><?php p($l->t('New uploads with ambiguous file extensions are restricted. Other uploads and allowed names remain available. Check your device and contact your administrator.')); ?></p>
 	<?php elseif ($_['monitor']): ?>
 		<p><?php p($l->t('Your administrator is monitoring suspicious file names and unusual file activity. You can continue syncing.')); ?></p>
 	<?php else: ?>

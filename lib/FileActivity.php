@@ -20,10 +20,11 @@ final readonly class FileActivity {
 	 * @param array<string, string> $targets User-relative paths by operation.
 	 * @return array<string, list<string>> Existing file identities by operation.
 	 */
-	public function identify(string $uid, array $targets, Policy $policy): array {
+	public function identify(string $uid, array $targets, Policy $policy, bool $checkUpload = false): array {
 		$changes = [];
 		foreach ($targets as $operation => $path) {
-			if ($policy->activity[$operation]['threshold'] === 0) {
+			// Chunk assembly and bulk writes may replace an existing file even if overwrite limits are off.
+			if ($policy->activity[$operation]['threshold'] === 0 && !($checkUpload && $operation === 'overwrite')) {
 				continue;
 			}
 			$home ??= $this->root->getUserFolder($uid);

@@ -23,7 +23,7 @@ final readonly class Policy {
 		'delete' => ['threshold' => 50, 'windowMinutes' => 5],
 		'rename' => ['threshold' => 50, 'windowMinutes' => 5],
 	];
-	// Bound the size of the three fingerprint windows in the per-account record.
+	// Leave room in the per-account record for name matches and new upload fingerprints.
 	public const MAX_ACTIVITY_THRESHOLD = 250;
 
 	public function __construct(
@@ -60,6 +60,11 @@ final readonly class Policy {
 				throw new InvalidArgumentException('Use 0–250 files and 1–1,440 minutes for each activity.');
 			}
 		}
+	}
+
+	/** @return array<string, array{threshold: int, windowMinutes: int}> */
+	public function activityLimits(): array {
+		return $this->activity + ['uploads' => ['threshold' => $this->threshold, 'windowMinutes' => $this->windowMinutes]];
 	}
 
 	public static function fromArray(array $values): self {

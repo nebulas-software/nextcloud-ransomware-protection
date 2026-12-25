@@ -26,8 +26,8 @@ final class DavPlugin extends ServerPlugin {
 	public function initialize(Server $server): void {
 		$legacy = str_ends_with(rtrim($server->getBaseUri(), '/'), '/webdav');
 		$relative = static fn (string $uri) => FilesPath::relative($uri, $legacy);
-		$check = function (?string $destination, array $targets = []): void {
-			$message = $this->guard->denial($destination, $targets);
+		$check = function (?string $destination, array $targets = [], bool $upload = false): void {
+			$message = $this->guard->denial($destination, $targets, $upload);
 			if ($message !== null) {
 				throw new Forbidden($message);
 			}
@@ -44,13 +44,14 @@ final class DavPlugin extends ServerPlugin {
 			}
 			if ($targets) {
 				// Folder transfers still count toward activity limits and respect active pauses.
-				$check($isFolder ? null : $destination, $targets);
+				$assembly = $move && $from !== null && str_starts_with(ltrim($from, '/'), 'uploads/') && !isset($targets['rename']);
+				$check($isFolder ? null : $destination, $targets, $assembly);
 			}
 		};
 
 		$server->on('beforeCreateFile', static function (string $uri) use ($relative, $check): void {
 			if (($path = $relative($uri)) !== null) {
-				$check($path);
+				$check($path, upload: true);
 			}
 		}, 5);
 		$server->on('beforeWriteContent', static fn (string $uri) => $write($uri), 5);
@@ -84,7 +85,7 @@ final class DavPlugin extends ServerPlugin {
 				return;
 			}
 			// Bulk uploads emit a provisional node even when this path already exists.
-			$message = $this->guard->denial($parts[2], ['overwrite' => $parts[2]]);
+			$message = $this->guard->denial($parts[2], ['overwrite' => $parts[2]], upload: true);
 			if ($message !== null) {
 				throw new HintException($message, $message);
 			}

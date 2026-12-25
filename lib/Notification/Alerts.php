@@ -20,22 +20,25 @@ final readonly class Alerts {
 
 	public function send(string $uid, Incident $incident, Policy $policy, string $signal): void {
 		$paused = $policy->mode === 'block' && $incident->until !== 0;
+		$restricted = $policy->mode === 'block' && $signal === 'uploads';
 		$params = ['minutes' => $policy->holdMinutes];
 		if ($signal !== 'filename') {
-			$params += ['operation' => $signal] + $policy->activity[$signal];
+			$params += ['operation' => $signal] + $policy->activityLimits()[$signal];
 		}
-		$notifyUser = $policy->notify && ($paused || ($signal === 'filename' && count($incident->strikes) === 1));
+		$notifyUser = $policy->notify && ($paused || $restricted || ($signal === 'filename' && count($incident->strikes) === 1));
 		if ($policy->notifyAdmins && ($paused || $signal !== 'filename')) {
+			$subject = $restricted ? 'admin_uploads' : ($paused ? 'admin' : 'monitor');
 			foreach ($this->groups->get('admin')?->getUsers() ?? [] as $admin) {
 				$recipient = $admin->getUID();
 				if ($recipient === $uid) {
 					$notifyUser = false;
 				}
-				$this->deliver($recipient, $uid, $paused ? 'admin' : 'monitor', ['uid' => $uid] + $params);
+				$this->deliver($recipient, $uid, $subject, ['uid' => $uid] + $params);
 			}
 		}
 		if ($notifyUser) {
-			$this->deliver($uid, $uid, $paused ? 'paused' : 'blocked', $params);
+			$subject = $restricted ? 'uploads' : ($paused ? 'paused' : 'blocked');
+			$this->deliver($uid, $uid, $subject, $params);
 		}
 	}
 

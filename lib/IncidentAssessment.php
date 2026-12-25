@@ -24,6 +24,7 @@ final readonly class IncidentAssessment {
 		private IRootFolder $root,
 		private IUserMountCache $mounts,
 		private IGroupManager $groups,
+		private S3Samples $samples = new S3Samples(),
 	) {
 	}
 
@@ -57,7 +58,7 @@ final readonly class IncidentAssessment {
 		if ($review !== null && $result['history'] === 'both' && $result['verdict'] !== 'possible_encryption'
 			&& ($row = $review->reference()) !== null) {
 			try {
-				$file = $this->localFile($user, $storage, $row);
+				$file = $this->accountFile($user, $storage, $row);
 				if ($file !== null && $file->getSize() === (int)$row['size'] && $file->getUploadTime() > 0
 					&& max($file->getUploadTime(), $file->getMtime()) < $now - 86400) {
 					$this->inspect($file, strtolower(pathinfo($file->getName(), PATHINFO_EXTENSION)), null, $review);
@@ -79,6 +80,9 @@ final readonly class IncidentAssessment {
 		$extension = strtolower(pathinfo($destination, PATHINFO_EXTENSION));
 		$extensions = [$extension];
 		$content = [];
+		if ($pending !== null && $this->history($user, $storage, $extension, $now - 86400, $example, null, $pending->size) !== 'both') {
+			return ['content' => 'unknown', 'history' => 'unknown', 'verdict' => 'inconclusive'];
+		}
 		foreach (array_slice($report['samples'], 0, 2) as $sample) {
 			try {
 				$file = $storage === null ? null : $this->resolve($user, $storage, $sample);
@@ -99,7 +103,7 @@ final readonly class IncidentAssessment {
 		try {
 			if ($extension !== '' && count(array_unique($extensions)) === 1
 				&& ($pending === null || ($content === ['text', 'text'] && $pending->canMatch($extension)))) {
-				$history = $this->history($user, $storage, $extension, $now - 86400, $example, $review, $pending?->size);
+				$history = $pending !== null ? 'both' : $this->history($user, $storage, $extension, $now - 86400, $example, $review, $pending?->size);
 			}
 		} catch (Throwable) {
 			// A group backend outage must not suppress available content evidence.
@@ -136,17 +140,19 @@ final readonly class IncidentAssessment {
 		if ($reference === null) {
 			return false;
 		}
-		$stream = $reference->fopen('r');
-		if (!is_resource($stream)) {
+		$size = $reference->getSize();
+		$stream = is_int($size) ? $this->samples->open($reference, $size) : null;
+		if (!is_resource($stream) && !is_array($stream)) {
 			return false;
 		}
 		try {
-			$size = $reference->getSize();
-			if (!is_int($size) || !$pending->matchReference($stream, $size, $extension)) {
+			if (!$pending->matchReference($stream, $size, $extension)) {
 				return false;
 			}
 		} finally {
-			fclose($stream);
+			if (is_resource($stream)) {
+				fclose($stream);
+			}
 		}
 
 		// Check the destination before allowing staging. Never authorize a replacement or a share.
@@ -154,7 +160,9 @@ final readonly class IncidentAssessment {
 		$dir = dirname($destination);
 		$parent = $dir === '.' ? $home : $home->get($dir);
 		if (!$parent instanceof Folder || $parent->getMountPoint()->getNumericStorageId() !== $storage
-			|| !$parent->getStorage()->isLocal() || ($pending->streaming() && !$parent->getStorage()->needsPartFile())
+			|| ($parent->getStorage()->isLocal()
+				? ($pending->streaming() && !$parent->getStorage()->needsPartFile())
+				: (!S3Samples::home($parent->getStorage(), $uid) || !$pending->prepareS3()))
 			|| $parent->getInternalPath() !== dirname('files/' . $destination)) {
 			return false;
 		}
@@ -186,7 +194,7 @@ final readonly class IncidentAssessment {
 				|| (int)$row['upload_time'] <= 0 || max((int)$row['upload_time'], (int)$row['mtime']) >= $cutoff) {
 				continue;
 			}
-			$file = $this->localFile($user, $storage, $row);
+			$file = $this->accountFile($user, $storage, $row);
 			if ($file !== null && $file->getSize() === (int)$row['size'] && $file->getUploadTime() > 0
 				&& max($file->getUploadTime(), $file->getMtime()) < $cutoff) {
 				return $file;
@@ -237,15 +245,16 @@ final readonly class IncidentAssessment {
 		if (hash('sha256', $uid . "\0" . $path) !== $sample['digest']) {
 			return null;
 		}
-		$file = $this->localFile($user, $storage, $row);
+		$file = $this->accountFile($user, $storage, $row);
 		return $file !== null && hash('sha256', (string)$file->getEtag()) !== $sample['before'] ? $file : null;
 	}
 
-	private function localFile(IUser $user, int $storage, array $row): ?File {
+	private function accountFile(IUser $user, int $storage, array $row): ?File {
 		$file = $this->root->getUserFolder($user->getUID())->get(substr($row['path'], 6));
 		if (!$file instanceof File || $file->getId() !== (int)$row['fileid'] || $file->getInternalPath() !== $row['path']
 			|| $file->getMountPoint()->getNumericStorageId() !== $storage
-			|| !$file->isReadable() || $file->isEncrypted() || !$file->getStorage()->isLocal()) {
+			|| !$file->isReadable() || $file->isEncrypted()
+			|| (!$file->getStorage()->isLocal() && !S3Samples::home($file->getStorage(), $user->getUID()))) {
 			return null;
 		}
 		return $file;
@@ -256,8 +265,8 @@ final readonly class IncidentAssessment {
 		if (!is_int($size) || $size < ($review === null && $pending === null ? ContentSample::MIN_SIZE : 1)) {
 			return 'unknown';
 		}
-		$stream = $file->fopen('r');
-		if (!is_resource($stream)) {
+		$stream = $this->samples->open($file, $size);
+		if (!is_resource($stream) && !is_array($stream)) {
 			return 'unknown';
 		}
 		try {
@@ -267,7 +276,9 @@ final readonly class IncidentAssessment {
 			return $pending !== null ? $pending->inspectEarlier($stream, $size, $type)
 				: ContentSample::inspectFile($stream, $size, $type);
 		} finally {
-			fclose($stream);
+			if (is_resource($stream)) {
+				fclose($stream);
+			}
 		}
 	}
 

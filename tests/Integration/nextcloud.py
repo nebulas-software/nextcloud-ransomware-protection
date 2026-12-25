@@ -23,6 +23,7 @@ from urllib.request import build_opener, HTTPCookieProcessor, Request
 
 VERSION = "35.0.4"
 SHA256 = "512ba61a58aa033d42c1fe672637c26c3826b78684e18260f1447a55d3d1d5ec"
+S3 = "--s3" in sys.argv
 APP = "ransomware_protection"
 SOURCE = Path(__file__).resolve().parents[2]
 PASSWORD = secrets.token_urlsafe(24)
@@ -629,6 +630,38 @@ def test_incident_assessment():
     other_file("GET", "fifth.xyz", 404)
     assemble("restricted.xyz", measurements(6), 403)
 
+    if S3:
+        print("S3 standard assembly, bulk and shared limit OK", flush=True)
+        occ("config:system:set", "memcache.distributed", r"--value=\OC\Memcache\Redis")
+        # A non-final S3 part must be at least 5 MiB. Split a record between parts.
+        for valid in (True, False):
+            clear_activity()
+            key = "multipart-ok" if valid else "multipart-bad"
+            for i in (1, 2):
+                other_file("PUT", f"{key}-{i}.xyz", 201, measurements(i))
+            name = key + ".xyz"
+            dest = f"http://127.0.0.1:{PORT}{OTHER}{name}"
+            path = "/remote.php/dav/uploads/other/" + key
+            request("MKCOL", path, 201, user="other", Destination=dest)
+            body = b"time,pressure,level\n" + b"7,10.32,-2\n" * 510000
+            if not valid:
+                body = body[:5250000] + b"\x00" + body[5250001:]
+            split = 5 * 1024 * 1024 + 3
+            for number, part in ((2, body[split:]), (1, body[:split])):
+                request("PUT", f"{path}/{number:05}", 201, part, user="other", Destination=dest)
+            # Verify that this really exercised the private native target.
+            listing = request("PROPFIND", path, 207, user="other", Depth="1")
+            assert b".target" in listing, listing[:400]
+            request("MOVE", path + "/.file", 201 if valid else 403, user="other",
+                    Destination=dest, **{"OC-Total-Length": str(len(body))})
+            if valid:
+                assert other_file("GET", name, 200) == body
+            else:
+                other_file("GET", name, 404)
+                other_file("PUT", "retry-invalid.xyz", 403, measurements(6))
+        occ("config:system:delete", "memcache.distributed")
+        print("S3 native assembly and malformed tail OK", flush=True)
+
     for transport in ("bulk", "chunks"):
         clear_activity()
         first = [(f"{transport}-first-{i}.xyz", measurements(i)) for i in (1, 2)]
@@ -744,6 +777,19 @@ def install():
             raise RuntimeError("Nextcloud release checksum mismatch")
     subprocess.run(["tar", "-xf", archive], check=True)
     os.chdir("nextcloud")
+    if S3:
+        # Only the disposable loopback S3 emulator. No developer or cloud credentials.
+        Path("config/fixture.config.php").write_text(r"""<?php
+$CONFIG = [
+    'objectstore' => ['class' => '\\OC\\Files\\ObjectStore\\S3', 'arguments' => [
+        'bucket' => 'rp-fixture', 'key' => 'fixture', 'secret' => 'fixture',
+        'hostname' => '127.0.0.1', 'port' => 15000, 'use_ssl' => false,
+        'use_path_style' => true, 'region' => 'us-east-1', 'autocreate' => true,
+    ]],
+    'skeletondirectory' => '',
+    'redis' => ['host' => '127.0.0.1', 'port' => 16379],
+];
+""")
     occ("maintenance:install", "--database=sqlite", "--admin-user=admin", f"--admin-pass={PASSWORD}")
     occ("config:system:set", "appstoreenabled", "--type=boolean", "--value=false")
     occ("config:system:set", "trusted_domains", "1", "--value=127.0.0.1")
@@ -786,6 +832,11 @@ def test_localized_manual():
 
 def run():
     try:
+        if S3:
+            occ("app:enable", APP)
+            test_incident_assessment()
+            print("S3 profile checks OK", flush=True)
+            return
         for test in (test_files, test_bulk, test_chunks, test_notifications, test_filename_allowance,
                      test_ambiguous_upload_burst, test_concurrent_ambiguous_uploads,
                      test_recreated_user_does_not_inherit_upload_restrictions, test_settings,

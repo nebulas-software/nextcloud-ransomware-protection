@@ -60,7 +60,7 @@ final class DavPlugin extends ServerPlugin {
 						$chunk = null;
 						throw new Forbidden($message);
 					}
-					if ($chunk !== null) {
+					if ($chunk !== null && !$chunk->pending->multipart) {
 						$this->watchPublication($destination, $chunk->pending);
 					}
 					return;
@@ -92,12 +92,12 @@ final class DavPlugin extends ServerPlugin {
 		$server->on('beforeWriteContent', static fn (string $uri) => $write($uri), 5);
 		// Check before chunk assembly. A source under uploads/ is not a renamed file.
 		$server->on('beforeMove', static fn (string $from, string $to) => $write($to, $from, move: true), 5);
-		// Run after earlier MOVE checks, before Nextcloud's standard FutureFile handler (100).
+		// Run after earlier MOVE checks, before native S3 (90) or standard assembly (100).
 		$server->on('beforeMove', static function (string $from, string $to) use ($server, &$chunk): bool {
 			$ready = $chunk;
 			$chunk = null;
 			return $ready === null || $ready->publish($server, $from, $to);
-		}, 95);
+		}, 89);
 		$server->on('beforeCopy', static fn (string $from, string $to) => $write($to, $from), 5);
 		// Sabre also unbinds the source and/or destination during MOVE and COPY.
 		$method = $server->httpRequest->getMethod();

@@ -13,11 +13,11 @@ final class UploadReview {
 	private array $observations = [];
 	private ?array $reference = null;
 
-	/** @param resource $stream */
+	/** @param resource|list<string> $stream */
 	public function observe($stream, int $size, string $extension): string {
 		$parts = [];
 		$assessment = 'unknown';
-		if ($size < 1 || !stream_get_meta_data($stream)['seekable']) {
+		if ($size < 1 || (!is_array($stream) && !stream_get_meta_data($stream)['seekable'])) {
 			$this->observations[] = null;
 			return $assessment;
 		}

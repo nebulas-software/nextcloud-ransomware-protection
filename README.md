@@ -284,7 +284,7 @@ and Python 3.11 or newer. Run these commands from the repository root.
 
 ```sh
 python3 scripts/package.py
-tar -xzf build/ransomware_protection-2.3.0-unsigned.tar.gz -C /path/to/nextcloud/apps
+tar -xzf build/ransomware_protection-2.4.0-unsigned.tar.gz -C /path/to/nextcloud/apps
 php /path/to/nextcloud/occ app:enable ransomware_protection
 ```
 

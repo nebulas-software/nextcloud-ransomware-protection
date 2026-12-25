@@ -22,6 +22,7 @@ final readonly class ChunkUpload {
 		private string $to,
 		private FutureFile $source,
 		public PendingUpload $pending,
+		private ?S3Multipart $native = null,
 	) {
 	}
 
@@ -38,9 +39,7 @@ final readonly class ChunkUpload {
 			return null;
 		}
 		$folder = $server->tree->getNodeForPath(dirname($from));
-		if (!$folder instanceof UploadFolder || !$folder->getStorage()->isLocal()
-			|| $folder->getStorage()->instanceOfStorage(IChunkedFileWrite::class)) {
-			// A backend-native multipart completion has no inspectable assembly stream.
+		if (!$folder instanceof UploadFolder || $folder->getName() !== $source[2]) {
 			return null;
 		}
 		$node = $server->tree->getNodeForPath($from);
@@ -48,6 +47,30 @@ final readonly class ChunkUpload {
 			return null;
 		}
 
+		$storage = $folder->getStorage();
+		if (!$storage->isLocal()) {
+			if (!S3Samples::home($storage, $source[1]) || (int)$expected > PendingUpload::MAX_STAGED) {
+				return null;
+			}
+			if ($folder->childExists('.target')) {
+				$native = S3Multipart::prepare($server, $folder, $source[1], $to);
+				$pending = PendingUpload::multipart((int)$expected, $source[1]);
+				return $native && $pending ? new self($from, $to, $node, $pending, $native) : null;
+			}
+			// Older clients store individual chunks. Never assemble unrelated entries.
+			$children = $folder->getChildren();
+			if (count($children) < 2 || count($children) > 129) {
+				return null;
+			}
+			foreach ($children as $child) {
+				if (!$child instanceof FutureFile && (!$child instanceof \OCA\DAV\Upload\UploadFile
+					|| !ctype_digit($child->getName()))) {
+					return null;
+				}
+			}
+		} elseif ($storage->instanceOfStorage(IChunkedFileWrite::class)) {
+			return null;
+		}
 		// FutureFile creates one naturally sorted AssemblyStream. Its stat uses the same
 		// snapshot of chunk nodes, so no second enumeration or whole-file pre-read is needed.
 		$stream = $node->get();
@@ -72,11 +95,15 @@ final readonly class ChunkUpload {
 		[$parentPath, $name] = \Sabre\Uri\split($to);
 		$parent = $server->tree->getNodeForPath($parentPath);
 		$stream = $this->pending->stream();
-		if (!$parent instanceof Directory || !is_resource($stream)) {
+		if (!$parent instanceof Directory || ($this->native === null && !is_resource($stream))) {
 			throw new Forbidden('Could not verify the assembled upload.');
 		}
-		// Calling Tree::move() here would reopen the source and discard the checked stream.
-		$parent->createFile($name, $stream);
+		if ($this->native !== null) {
+			$this->native->publish($server, $parent, $name, $this->pending);
+		} else {
+			// Calling Tree::move() here would reopen the source and discard the checked stream.
+			$parent->createFile($name, $stream);
+		}
 		$server->tree->markDirty($parentPath);
 		$server->tree->getNodeForPath($to);
 		$this->source->delete();

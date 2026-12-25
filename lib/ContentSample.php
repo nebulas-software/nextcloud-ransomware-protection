@@ -40,10 +40,10 @@ final class ContentSample {
 		return in_array($extension, self::TEXT, true);
 	}
 
-	/** @param resource $stream */
+	/** @param resource|list<string> $stream */
 	public static function inspectFile($stream, int $size, string $extension, ?string &$profile = null): string {
 		$profile = null;
-		if ($size < 1 || !stream_get_meta_data($stream)['seekable']) {
+		if ($size < 1 || (!is_array($stream) && !stream_get_meta_data($stream)['seekable'])) {
 			return 'unknown';
 		}
 		if ($size > self::MAX_BYTES) {
@@ -86,22 +86,28 @@ final class ContentSample {
 		return $copy;
 	}
 
-	/** @param resource $stream A readable, local file opened through Nextcloud. */
+	/** @param resource|list<string> $stream A readable file or three verified ranges. */
 	public static function inspect($stream, int $size, string $extension, ?array &$parts = null): string {
-		if ($size < self::MIN_SIZE || !stream_get_meta_data($stream)['seekable']) {
+		if ($size < self::MIN_SIZE || (!is_array($stream) && !stream_get_meta_data($stream)['seekable'])) {
 			return 'unknown';
 		}
 		$length = min(self::BYTES, intdiv($size, 3));
 		// Limit PHP stream read-ahead between disjoint samples.
-		stream_set_chunk_size($stream, $length);
+		if (!is_array($stream)) {
+			stream_set_chunk_size($stream, $length);
+		}
 		$high = 0;
 		$text = 0;
 		$structured = true;
-		foreach ([0, intdiv($size - $length, 2), $size - $length] as $offset) {
-			if (fseek($stream, $offset) !== 0 || ftell($stream) !== $offset) {
-				return 'unknown';
+		foreach ([0, intdiv($size - $length, 2), $size - $length] as $i => $offset) {
+			if (is_array($stream)) {
+				$part = $stream[$i] ?? false;
+			} else {
+				if (fseek($stream, $offset) !== 0 || ftell($stream) !== $offset) {
+					return 'unknown';
+				}
+				$part = fread($stream, $length);
 			}
-			$part = fread($stream, $length);
 			if ($part === false || strlen($part) !== $length) {
 				return 'unknown';
 			}

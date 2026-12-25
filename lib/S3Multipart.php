@@ -17,7 +17,6 @@ use OCP\Files\File;
 use OCP\Files\IMimeTypeDetector;
 use OCP\Files\IRootFolder;
 use OCP\ICacheFactory;
-use OCP\Lock\ILockingProvider;
 use OCP\Server;
 use Sabre\DAV\Exception\Forbidden;
 use Sabre\DAV\Exception\InsufficientStorage;
@@ -107,9 +106,6 @@ final readonly class S3Multipart {
 			throw new Forbidden('Invalid temporary upload.');
 		}
 		$view = new View();
-		if (!$view->lockFile($dest, ILockingProvider::LOCK_SHARED, true)) {
-			throw new Forbidden('Cannot lock upload destination.');
-		}
 		$detached = false;
 		try {
 			if ($root->nodeExists($dest)) {
@@ -142,18 +138,30 @@ final readonly class S3Multipart {
 					fclose($stream);
 				}
 			}
-			if ($storage->getCache()->getId($internal) !== $this->id || $root->nodeExists($dest)
-				|| $storage->file_exists('files/' . $relative) || !$pending->confirm()) {
-				throw new Forbidden('The upload or account protection changed.');
+			// Node::move takes its own exclusive lock. Check the final destination and
+			// commit the reservation inside that lock, at the same-store rename.
+			$mount = $view->getMount($private);
+			$original = $mount->getStorage();
+			if ($mount !== $view->getMount($dest) || $original !== $storage
+				|| $mount->getInternalPath($dest) !== 'files/' . $relative || $root->nodeExists($dest)) {
+				throw new Forbidden('The upload mount or destination changed.');
 			}
-			$root->get($private)->move($dest);
+			$guard = new S3Publication($storage, $internal, 'files/' . $relative, $this->id, $pending);
+			$mount->wrapStorage(static fn () => $guard);
+			try {
+				if ($view->getMount($private)->getStorage() !== $guard || $view->getMount($dest)->getStorage() !== $guard) {
+					throw new Forbidden('Cannot guard the final move.');
+				}
+				$root->get($private)->move($dest);
+			} finally {
+				$mount->wrapStorage(static fn ($path, $current) => $current === $guard ? $original : $current);
+			}
 			$detached = false;
 			foreach ([Filesystem::signal_post_create, Filesystem::signal_post_write] as $signal) {
 				\OC_Hook::emit(Filesystem::CLASSNAME, $signal, [Filesystem::signal_param_path => $hook]);
 			}
 			$view->putFileInfo($dest, $meta);
 		} finally {
-			$view->unlockFile($dest, ILockingProvider::LOCK_SHARED, true);
 			if ($detached && $root->nodeExists($private) && ($left = $root->get($private))->getId() === $this->id) {
 				$left->delete();
 			}

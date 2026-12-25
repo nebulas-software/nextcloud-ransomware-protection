@@ -15,6 +15,7 @@ use OCP\Files\Storage\IStorage;
 
 /** Range requests through the configured primary store. No external mounts or peer objects. */
 final class S3Samples {
+	// One limit per request, including a mixed bulk request and any subsequent alert.
 	private int $remaining = 9;
 
 	public static function home(IStorage $storage, string $uid): bool {

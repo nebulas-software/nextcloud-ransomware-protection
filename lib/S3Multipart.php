@@ -61,10 +61,11 @@ final readonly class S3Multipart {
 		$relative = FilesPath::relative($this->to, false);
 		$dest = '/' . $this->uid . '/files/' . $relative;
 		$hook = Filesystem::getView()?->getRelativePath($dest);
+		$current = self::prepare($server, $this->folder, $this->uid, $this->to);
 		if (!$pending->multipart || $pending->owner !== $this->uid || !$relative || !$hook
 			|| $directory->getPath() !== dirname($dest) || !$directory->isCreatable()
 			|| $directory->getStorage()->getId() !== $storage->getId()
-			|| self::prepare($server, $this->folder, $this->uid, $this->to) != $this) {
+			|| $current?->id !== $this->id || $current->upload !== $this->upload) {
 			throw new Forbidden('Multipart session changed.');
 		}
 		$meta = ['mimetype' => Server::get(IMimeTypeDetector::class)->detectPath($name)];

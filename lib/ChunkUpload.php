@@ -8,7 +8,9 @@ declare(strict_types=1);
 namespace OCA\RansomwareProtection;
 
 use OCA\DAV\Connector\Sabre\Directory;
+use OCA\DAV\Upload\AssemblyStream;
 use OCA\DAV\Upload\ChunkingPlugin;
+use OCA\DAV\Upload\UploadFile;
 use OCA\DAV\Upload\FutureFile;
 use OCA\DAV\Upload\UploadFolder;
 use OCP\Files\Storage\IChunkedFileWrite;
@@ -62,18 +64,31 @@ final readonly class ChunkUpload {
 			if (count($children) < 2 || count($children) > 129) {
 				return null;
 			}
+			$chunks = [];
 			foreach ($children as $child) {
-				if (!$child instanceof FutureFile && (!$child instanceof \OCA\DAV\Upload\UploadFile
-					|| !ctype_digit($child->getName()))) {
+				if ($child instanceof FutureFile) {
+					continue;
+				}
+				if (!$child instanceof UploadFile || !ctype_digit($child->getName()) || $child->getSize() < 1) {
+					return null;
+				}
+				$chunks[] = $child;
+			}
+			usort($chunks, static fn ($a, $b) => strnatcmp($a->getName(), $b->getName()));
+			$first = (int)$chunks[0]->getName();
+			foreach ($chunks as $i => $chunk) {
+				if ($first > 1 || (int)$chunk->getName() !== $first + $i) {
 					return null;
 				}
 			}
-		} elseif ($storage->instanceOfStorage(IChunkedFileWrite::class)) {
-			return null;
+			// Bind the assembly to the exact snapshot inspected above.
+			$stream = AssemblyStream::wrap($chunks);
+		} else {
+			if ($storage->instanceOfStorage(IChunkedFileWrite::class)) {
+				return null;
+			}
+			$stream = $node->get();
 		}
-		// FutureFile creates one naturally sorted AssemblyStream. Its stat uses the same
-		// snapshot of chunk nodes, so no second enumeration or whole-file pre-read is needed.
-		$stream = $node->get();
 		if (!is_resource($stream)) {
 			return null;
 		}

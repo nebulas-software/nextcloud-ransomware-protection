@@ -103,7 +103,7 @@ final readonly class IncidentAssessment {
 		try {
 			if ($extension !== '' && count(array_unique($extensions)) === 1
 				&& ($pending === null || ($content === ['text', 'text'] && $pending->canMatch($extension)))) {
-				$history = $pending !== null ? 'both' : $this->history($user, $storage, $extension, $now - 86400, $example, $review, $pending?->size);
+				$history = $pending !== null ? 'both' : $this->history($user, $storage, $extension, $now - 86400, $example, $review, null);
 			}
 		} catch (Throwable) {
 			// A group backend outage must not suppress available content evidence.

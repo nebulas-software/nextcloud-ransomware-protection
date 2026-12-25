@@ -8,6 +8,16 @@ file paths and server logs. Do not attach live malware.
 Development targets Nextcloud 35. No Nebulas release has been signed or published yet.
 For issues in the original app, please use [Nextcloud's security process](https://nextcloud.com/security/).
 
+## Primary S3 storage
+
+The app uses Nextcloud's configured primary S3 connection to request limited
+ranges of eligible home files. It never requests peer objects. File IDs and
+read permissions must agree with the authenticated home mount. External
+storage, Nextcloud-encrypted files and ambiguous upload sessions do not
+qualify. S3 staging uses private temporary storage. Protect the server's
+temporary directory to the same standard as uploaded data. Existing object
+versioning and retention can preserve rejected multipart data.
+
 ## Responding to an alert
 
 Stop sync on the affected device and isolate it for inspection. Confirm whether the

@@ -585,11 +585,13 @@ def test_incident_assessment():
             subprocess.run(["php", "occ", "user:add", "--password-from-env", uid], check=True,
                            env={**os.environ, "OC_PASS": PASSWORD})
             occ("group:adduser", "review-team", uid)
-        for i in range(48 if uid == "other" else 16):
+        # A fresh S3 fixture has no earlier test files competing for the indexed window.
+        count = 6 if S3 else 16
+        for i in range(48 if not S3 and uid == "other" else count):
             request("PUT", f"/remote.php/dav/files/{uid}/history-{i}.lock", 201, template, user=uid)
-        for i in range(16):
+        for i in range(count):
             request("PUT", f"/remote.php/dav/files/{uid}/history-{i}.info", 201, manifest(1), user=uid)
-        for i in range(16):
+        for i in range(count):
             request("PUT", f"/remote.php/dav/files/{uid}/history-{i}.xyz", 201, measurements(0), user=uid)
     # Backdate only these fixtures on the disposable SQLite instance.
     subprocess.run(["php", "-r", r"""
@@ -648,7 +650,9 @@ def test_incident_assessment():
                 body = body[:5250000] + b"\x00" + body[5250001:]
             split = 5 * 1024 * 1024 + 3
             for number, part in ((2, body[split:]), (1, body[:split])):
-                request("PUT", f"{path}/{number:05}", 201, part, user="other", Destination=dest)
+                # ChunkingV2Plugin terminates beforeMethod:PUT. Sabre returns before sending
+                # its response object, so the PHP test server emits an empty HTTP 200.
+                assert request("PUT", f"{path}/{number:05}", 200, part, user="other", Destination=dest) == b""
             # Verify that this really exercised the private native target.
             listing = request("PROPFIND", path, 207, user="other", Depth="1")
             assert b".target" in listing, listing[:400]

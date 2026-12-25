@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.0] - 2026-12-25
+
+### Added
+
+- Profile new files on Nextcloud's primary S3 home storage. Check bounded account samples and group metadata before a full check of the pending upload. Direct uploads, standard and native chunked uploads, and bulk parts share existing limits. S3 direct and chunked exceptions have a 64 MiB staging limit.
+- Test local and S3-backed DAV upload decisions on disposable Nextcloud 35 installations.
+
 ## [2.3.0] - 2026-12-25
 
 ### Added

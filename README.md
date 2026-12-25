@@ -123,14 +123,14 @@ notifications**. Administrator notifications are controlled separately.
 #### When a new file can pass
 
 After the per-user allowance runs out, the app can accept up to two additional
-new files per name window across direct WebDAV PUTs, local chunk assemblies
+new files per name window across direct WebDAV PUTs, chunk assemblies
 and bulk upload parts combined. The account must have at least two permitted
 paths and a consistent text upload profile. The two earlier files must look like
 text and the extension must be common for the user and two peers in one group.
 Any recent refusal or concurrent tracked change rules out the exception.
 
 Every enabled ambiguous suffix is eligible for a complete content check on a
-new, length-delimited upload to local home storage. The app compares one older
+new, length-delimited upload to local or primary S3 home storage. The app compares one older
 account file of the same extension, uploaded and last modified more than a day
 ago. The extension, a familiar header or samples alone cannot approve a write.
 The following validators are available.
@@ -153,15 +153,15 @@ The following validators are available.
   change. For example, a dependency can move from `library==1.2.3` to
   `library==12.2.4`. Adding a field or changing free text does not qualify.
 - **Exact copies.** For recognized text extensions, a complete byte match with
-  an older local text file of 192–6,144 bytes can still qualify when the two
+  an older account text file of 192–6,144 bytes can still qualify when the two
   earlier uploads contain recognizable text.
 
 #### How transfers are checked
 
-- **Direct PUT.** Up to 6 KiB, the app verifies the full upload in memory and
+- **Direct PUT to local storage.** Up to 6 KiB, the app verifies the full upload in memory and
   forwards exactly those bytes. For larger tables, it checks each row while
   Nextcloud writes its temporary part file.
-- **Chunked upload.** One final MOVE from the authenticated user's `.file`
+- **Chunked upload to local storage.** One final MOVE from the authenticated user's `.file`
   counts as a single file. Individual chunks earn no approval. For a profile
   exception the app requires `OC-Total-Length` to agree with the assembly
   size. It uses Nextcloud's ordered local assembly stream, including rows and
@@ -175,6 +175,34 @@ The following validators are available.
   for large tables. Nextcloud already holds the part in memory. The validator
   does not allocate another full-size copy. A refusal applies to that part.
   A malformed multipart request or checksum failure stops parsing.
+
+#### Primary S3 storage
+
+Nextcloud 35's primary S3 home storage supports the same account and group
+requirements. The app checks indexed history first when considering an
+exception. If it qualifies, the app requests one bounded range per small
+history file or three 2 KiB ranges per large file, using the first response's
+ETag for subsequent ranges. Wrong lengths, changed versions and missing
+evidence fail closed. Only readable, unencrypted home files are eligible.
+External mounts and other object stores do not qualify.
+
+- **Direct PUT and standard chunks.** The app checks large tables in 8 KiB
+  blocks and retains the verified bytes in a temporary server file before
+  handing them to the normal DAV writer. Standard assembly can use up to 128
+  numbered chunks. The app reads each chunk once. No S3 read of the final
+  destination is needed.
+- **Native S3 multipart.** The app requires the upload session, account,
+  private target ID, destination, part numbers and total size to agree.
+  It isolates the temporary target inside the same home store, completes
+  the multipart write and reads that object once for a full check. It uses
+  a metadata move to publish the same file ID after verification.
+- **Cost limits.** Only uploads that would otherwise be blocked qualify for
+  these checks. Direct and chunked S3 exceptions are limited to 64 MiB each.
+  Larger files keep the normal block after the allowance. Bulk parts use
+  Nextcloud's existing buffer and need no additional object read for the
+  uploaded bytes. Sampling costs up to nine range requests and 18 KiB per
+  comparison. Storage providers can charge separately for requests, data
+  retrieval and encryption. There are no scheduled object scans.
 
 A streamed PUT or assembly counts as a refusal until validation finishes.
 Before publication the app requires the expected byte count, a complete last
@@ -211,7 +239,7 @@ restriction. The request that reaches the hard limit is refused in block mode.
 At the ambiguous upload limit, the administrator report also compares earlier
 files of any nonzero size and any enabled ambiguous extension. When the account
 and group history agree, the app looks for the same recognizable binary header,
-table columns or initial field names in both earlier uploads and one older local
+table columns or initial field names in both earlier uploads and one older account
 file. The largest of the three files can be at most four times the smallest.
 This size comparison is a heuristic. Large files are sampled, and a common
 header does not establish that the remaining contents are intact. Unrecognized
@@ -233,7 +261,7 @@ The comparison uses two sources of evidence.
   Compressed files can look encrypted. A matching header can also survive damage.
   The triggering request has not written its bytes yet. Below 192 bytes
   a complete supported structure is required for verification. Missing files, unchanged
-  overwrites, remote mounts, non-seekable streams and files marked encrypted
+  overwrites, external mounts, unsupported streams and files marked encrypted
   by Nextcloud provide no content evidence.
 - **File history.** For a consistent extension the app compares up to 96 indexed
   entries per home, including the affected account and up to two peers in each
@@ -254,7 +282,7 @@ checks run at a limit or when verifying an eligible new upload. A verification c
 6 KiB from each of two earlier uploads and one historical file. The current
 upload is checked in full. Streaming validation uses bounded memory and its CPU
 cost grows with the number of bytes. At the hard upload limit the app reuses the same
-two samples and indexed history query for the comparison. One additional local
+two samples and indexed history query for the comparison. One additional account
 sample brings the maximum to 18 KiB. Storage and group directory latency can delay that
 response. There is no recurring scan or separate profile database.
 
@@ -263,7 +291,7 @@ response. There is no recurring scan or separate profile database.
 The app has no subscription, analytics or remote rule service. It stores file ID and
 path fingerprints with timestamps. With comparisons enabled, the activity window
 also holds hashes of relative paths, the common upload extension and prior overwrite ETags.
-Samples stay in memory. The app reads only metadata from peer accounts. Administrator
+History samples stay in memory. Temporary S3 staging files are closed after the request. The app reads only metadata from peer accounts. Administrator
 alerts contain assessment categories without sample bytes, extensions, group names
 or peer identities. An hourly Nextcloud job removes expired activity.
 For restricted uploads the account fingerprint and restriction flag persist until

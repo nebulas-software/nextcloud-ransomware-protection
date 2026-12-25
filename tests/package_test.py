@@ -34,7 +34,7 @@ class PackageTest(unittest.TestCase):
                 self.assertTrue({"lib/DavPlugin.php", "lib/ContentSample.php", "lib/IncidentAssessment.php", "lib/PendingUpload.php",
                                  "lib/S3Publication.php", "lib/S3Multipart.php", "lib/S3Samples.php", "lib/ChunkUpload.php", "lib/BulkUpload.php", "lib/StructuredText.php", "lib/NumericTable.php", "lib/TableFilter.php", "lib/UploadReview.php",
                                  "resources/notes.txt", "templates/admin.php",
-                                 "css/settings.css", "js/settings.js", "img/app.svg", "CHANGELOG.md",
+                                 "css/settings.css", "js/settings.js", "img/app.svg", "img/settings.svg", "CHANGELOG.md",
                                  "NOTICE.md", "COPYING"}.issubset(names))
                 self.assertNotIn("appinfo/signature.json", names)
                 for name in names:

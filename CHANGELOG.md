@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.4.1] - 2026-12-25
+
+### Fixed
+
+- Make the shield in the administration sidebar visible in both light and dark themes. The app and notification icons are unchanged.
+
 ## [2.4.0] - 2026-12-25
 
 ### Added

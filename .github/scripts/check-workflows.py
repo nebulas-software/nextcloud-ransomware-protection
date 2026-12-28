@@ -18,9 +18,9 @@ for name, path in files.items():
     if data["permissions"] != {"contents": "read"} or not data["concurrency"]["group"]:
         raise SystemExit(f"{name} requires read-only access and concurrency")
     if set(data["on"]) != {"pull_request", "push"} or any(
-        event["branches"] != ["main"] for event in data["on"].values()
+        event["branches"] != ["develop", "mainline"] for event in data["on"].values()
     ):
-        raise SystemExit(f"{name} must only check main and pull requests to main")
+        raise SystemExit(f"{name} must only check develop and mainline and pull requests to them")
     for job in data["jobs"].values():
         if job["runs-on"] != "ubuntu-latest" or "permissions" in job or "environment" in job:
             raise SystemExit(f"{name} must use an isolated public runner without elevated permissions")

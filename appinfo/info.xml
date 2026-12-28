@@ -34,7 +34,7 @@ Legitimate batch changes can trigger alerts. Some attacks may go undetected. Fil
 	<website>https://nebulas-software.com/</website>
 	<bugs>https://github.com/nebulas-software/nextcloud-ransomware-protection/issues</bugs>
 	<repository type="git">https://github.com/nebulas-software/nextcloud-ransomware-protection.git</repository>
-	<screenshot>https://raw.githubusercontent.com/nebulas-software/nextcloud-ransomware-protection/main/docs/admin-settings.png</screenshot>
+	<screenshot>https://raw.githubusercontent.com/nebulas-software/nextcloud-ransomware-protection/mainline/docs/admin-settings.png</screenshot>
 	<dependencies>
 		<php min-version="8.3"/>
 		<nextcloud min-version="35" max-version="35"/>

@@ -35,6 +35,14 @@ final class MetadataTest extends TestCase {
 		self::assertSame($manual . '#configure', (string)$info->documentation->admin);
 	}
 
+	public function testStoreScreenshotIsServedFromTheMainlineBranch(): void {
+		$info = simplexml_load_file(__DIR__ . '/../../appinfo/info.xml');
+		$branch = 'https://raw.githubusercontent.com/nebulas-software/nextcloud-ransomware-protection/mainline/';
+		$screenshot = (string)$info->screenshot;
+		self::assertStringStartsWith($branch, $screenshot);
+		self::assertFileExists(__DIR__ . '/../../' . substr($screenshot, strlen($branch)));
+	}
+
 	public function testStoreIdentityAndEntryPoints(): void {
 		$info = simplexml_load_file(__DIR__ . '/../../appinfo/info.xml');
 		self::assertInstanceOf(SimpleXMLElement::class, $info);

@@ -1,0 +1,58 @@
+name: Mainline back-merge
+
+on:
+  push:
+    branches: [mainline]
+  pull_request:
+    paths:
+      - .github/workflows/mainline-backmerge.yml
+      - .github/scripts/mainline-backmerge.py
+      - .github/scripts/test_mainline_backmerge.py
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mainline-backmerge-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test the back-merge rules
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - run: python3 -B -m unittest discover -s .github/scripts -p test_mainline_backmerge.py
+
+  backmerge:
+    name: Bring mainline back into develop
+    if: github.ref == 'refs/heads/mainline'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # Merges the pull request when BACKMERGE_AUTO_MERGE allows it.
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Test the back-merge rules
+        run: python3 -B -m unittest discover -s .github/scripts -p test_mainline_backmerge.py
+      # This public repository uses the built-in token, so no organization key is
+      # available here. A merge made with that token starts no CI: back-merges
+      # that change no file are merged automatically, real changes wait for the owner.
+      - name: Bring mainline back into develop
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BACKMERGE_STARTS_WORKFLOWS: "false"
+          BACKMERGE_AUTO_MERGE: ${{ vars.BACKMERGE_AUTO_MERGE }}
+        run: python3 -B .github/scripts/mainline-backmerge.py

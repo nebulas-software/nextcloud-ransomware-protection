@@ -3,6 +3,10 @@
     "ci.yml": {
       "category": "ci",
       "purpose": "Validate the app on the PHP versions supported by Nextcloud 35."
+    },
+    "mainline-backmerge.yml": {
+      "category": "backmerge",
+      "purpose": "Bring mainline commits back into develop through a pull request, using the built-in token."
     }
   },
   "retired": []

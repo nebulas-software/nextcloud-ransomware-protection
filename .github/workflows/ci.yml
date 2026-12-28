@@ -2,9 +2,9 @@ name: Nextcloud compatibility
 
 on:
   push:
-    branches: [main]
+    branches: [develop, mainline]
   pull_request:
-    branches: [main]
+    branches: [develop, mainline]
 
 permissions:
   contents: read
@@ -34,6 +34,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/policy"
           "$RUNNER_TEMP/policy/bin/pip" install PyYAML==6.0.3
           "$RUNNER_TEMP/policy/bin/python" .github/scripts/check-workflows.py
+          "$RUNNER_TEMP/policy/bin/python" tests/workflow_policy_test.py
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: ${{ matrix.php }}
